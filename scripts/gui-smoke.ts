@@ -10,18 +10,8 @@
  *
  * ## Zweitinstanz (eigenes Profil, eigener Port — NICHT die reguläre Instanz anfassen)
  *
- *   echo "$STAGING_VAULTS_DIR"                                         # muss gesetzt sein
- *   npm run build && npm run smoke:gui -- --setup
- *   UD=/tmp/obs-test-llm-endpoint-manager; mkdir -p "$UD"
- *   lsof -nP -iTCP:9395 -sTCP:LISTEN && echo "Port belegt — anderen nehmen"
- *   pgrep -f "user-data-dir=$UD" && echo "Profil belegt — auf $UD-w19 ausweichen, nie beenden"
- *   cp ~/Library/Application\ Support/obsidian/obsidian-*.asar "$UD"/   # aktuelle Version statt gebuendelter (minAppVersion 1.11.4)
- *   node -e 'const p=process.env.STAGING_VAULTS_DIR+"/llm-endpoint-manager";require("fs").writeFileSync(process.argv[1]+"/obsidian.json",JSON.stringify({vaults:{"llm-endpoint-manager":{path:p,ts:Date.now(),open:true}},language:"en"}))' "$UD"
- *   /Applications/Obsidian.app/Contents/MacOS/Obsidian --user-data-dir="$UD" --remote-debugging-port=9395 &   # je Messlauf ein frischer Prozess
- *   python3 ~/.claude/hooks/obsidian-cdp-lock.py acquire --label llm-endpoint-manager --intent "GUI-Smoke :9395" --exclusive focus --port 9395 --ttl 300
- *   npm run smoke:gui -- --port 9395          # --port ist Pflicht
- *   python3 ~/.claude/hooks/obsidian-cdp-lock.py release
- *   kill <PID der eigenen Instanz>
+ * Lauf: `tools/obsidian-cdp/messlauf.sh` (Dach, README § Messlauf in einem Aufruf) startet die Zweitinstanz, hält den Lock (`--exclusive focus`, davor, mit `export`)
+ * und räumt auf; das Rezept steht nur dort. Für diesen Treiber: `REPO=llm-endpoint-manager PORT=9395` (Port als Vorschlag, jeder freie geht).
  *
  * Vertrauensdialog und Restricted Mode eines frischen Profils erledigt `bereiteInstanzVor`
  * (Brücke) vor der ersten Messung; C1 meldet ihren `hinweis`. Der erste Lauf nach der
