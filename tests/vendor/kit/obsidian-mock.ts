@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.62.0, src/testing/obsidian-mock.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.101.0, src/testing/obsidian-mock.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Self-contained Obsidian test double for obsidian-kit.
 // - Zero external imports (NOT from "obsidian", NOT from "vitest").
 // - Consumed via vitest `resolve.alias` as a drop-in for `import ... from "obsidian"`,
@@ -121,8 +121,13 @@ export function makeFakeEl(tagName = "DIV"): any {
     /** Hängt sich beim Elternknoten aus, wie im echten DOM. Nötig für Kit-Module, die
      *  Zusatz-DOM in-place wieder wegnehmen (Drittanbieter-Icon der Endpunkt-Liste). */
     remove() { parent?.removeChild?.(el); },
-    focus() {},
+    /** Zählt die Aufrufe (`__focusCount`, `__selectCount`, 0.80.0): ein Dialog, der den Fokus ins Feld setzt oder die Vorbelegung markiert, ist so prüfbar. */
+    focus() { el.__focusCount = (el.__focusCount ?? 0) + 1; },
+    select() { el.__selectCount = (el.__selectCount ?? 0) + 1; },
     blur() {},
+    /** Wie Obsidians `hide()`/`show()` (0.85.0): setzt und löscht `style.display`, damit ein Test das Ausblenden sieht. */
+    hide() { style.display = "none"; },
+    show() { style.display = ""; },
 
     createEl: (tag: string, o?: any) => makeChild(tag, o),
     createDiv: (o?: any) => makeChild("div", o),
@@ -203,7 +208,12 @@ export function makeFakeEl(tagName = "DIV"): any {
       if (arr) { const i = arr.indexOf(cb); if (i >= 0) arr.splice(i, 1); }
     },
     dispatchEvent: (evt: any) => { (listeners[evt?.type] ?? []).forEach((cb) => cb(evt)); return true; },
-    click: () => { (listeners["click"] ?? []).forEach((cb) => cb()); },
+    /** Löst die Click-Handler mit einem Minimal-Ereignis aus (`preventDefault`/`stopPropagation`, 0.63.0): Kit-Module,
+     *  die einen Klick abfangen (Kopier-Knopf im `<summary>` des Denkblocks), rufen beides ohne Prüfung auf. */
+    click: () => {
+      const evt = { type: "click", defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }, stopPropagation() {} };
+      (listeners["click"] ?? []).forEach((cb) => cb(evt));
+    },
 
     // Permissive guard stub (markdown-presentation): refine per test if needed.
     instanceOf: (_type: any) => true,
@@ -301,7 +311,7 @@ export class DropdownComponent {
   addOptions(options: Record<string, string>): this { Object.assign(this.options, options); return this; }
   getValue(): string { return this._value; }
   setValue(v: string): this { this._value = String(v ?? ""); return this; }
-  setDisabled(_d: boolean): this { return this; }
+  setDisabled(d: boolean): this { this.selectEl.disabled = Boolean(d); return this; }   // wie Obsidian: das `<select>` trägt `disabled`
   onChange(cb: (v: string) => any): this { this.onChangeCB = cb; return this; }
 }
 export class SliderComponent {
@@ -476,6 +486,8 @@ export class Setting {
    *  Kit-Module zeichnen dort Zusatz-DOM neben die `add*`-Komponenten — die Endpunkt-Liste
    *  etwa Status-Icon, Rollenzeile, Warn-/Drittanbieter-Icon und den Modell-Slot. */
   controlEl: any;
+  /** Beschreibungsbereich der Zeile (im echten Obsidian `.setting-item-description`); Zusatz-DOM unter der Beschreibung, etwa ein Hinweis, der Form und Text trägt. */
+  descEl: any;
   components: any[] = [];
   nameValue = "";
   descValue = "";
@@ -487,6 +499,7 @@ export class Setting {
     this.controlEl = this.settingEl?.createDiv
       ? this.settingEl.createDiv({ cls: "setting-item-control" })
       : makeFakeEl();
+    this.descEl = makeFakeEl();   // losgelöst wie im Fallback oben: kein Kind von settingEl, damit Tests, die dessen Kinder zählen, unberührt bleiben
     Setting.__last = this;
   }
   /** Wie im echten Obsidian landen die `add*`-Elemente in controlEl, nicht direkt in
@@ -736,17 +749,35 @@ export class FuzzySuggestModal<T> {
  *  bricht ein Import, der von ihr erbt, mit „Class extends value undefined“. Anders als `FuzzySuggestModal` (hier ohne Modal-Basis)
  *  erbt sie von `Modal`; `open()`/`close()` tun nichts, wie in der Hand-Kopie, aus der sie stammt. */
 export class SuggestModal<T> extends Modal {
-  inputEl: { value: string } = { value: "" };
+  /** Mit `dispatchEvent` (Chat-Verlauf, 0.73.0): der Dialog zeichnet seine Liste über ein `input`-Ereignis des Feldes neu; der Stub merkt sich die Typen in `__events`. */
+  inputEl: { value: string; dispatchEvent(e: { type: string }): boolean } = {
+    value: "",
+    dispatchEvent: (e) => { this.__events.push(e.type); return true; },
+  };
+  /** Wie im echten Obsidian: 100 Zeilen, `0` hebt die Kappung auf. Der Stub kappt nichts, ein Test liest den Wert. */
+  limit = 100;
+  emptyStateText = "No results found.";
+  resultContainerEl: any = makeFakeEl();
   /** Letzte gebaute Instanz, damit ein Test sie erreicht, wenn das Plugin sie selbst baut. */
   static __instance: any = null;
+  /** Typen der Ereignisse, die der Dialog am Eingabefeld ausgelöst hat. */
+  __events: string[] = [];
+  /** Zuletzt gesetzte Anweisungszeile (`setInstructions`). */
+  __instructions: Array<{ command: string; purpose: string }> = [];
+  /** Das „markierte“ Element für `selectActiveSuggestion`; der Test setzt es (der Stub zeichnet keine Liste). */
+  __active: T | undefined = undefined;
   constructor(app?: any) {
     super(app);
     (this.constructor as any).__instance = this;
     SuggestModal.__instance = this;
   }
   setPlaceholder(_s: string): this { return this; }
+  setInstructions(i: Array<{ command: string; purpose: string }>): this { this.__instructions = i; return this; }
   getSuggestions(_query: string): T[] | Promise<T[]> { return []; }
   renderSuggestion(_value: T, _el: any): void {}
+  /** Wie Obsidian (Programmtext 1.15.0): die Wahl SCHLIESST den Dialog und ruft dann `onChooseSuggestion`. */
+  selectSuggestion(value: T, evt: any): void { this.close(); this.onChooseSuggestion(value, evt); }
+  selectActiveSuggestion(evt: any): void { if (this.__active !== undefined) this.selectSuggestion(this.__active, evt); }
   onChooseSuggestion(_value: T, _evt?: any): void {}
   open(): void {}
   close(): void {}
@@ -800,23 +831,45 @@ export function setIcon(el: any, iconId: string): void {
 export function setTooltip(el: any, tooltip: string): void {
   el.setAttribute?.("data-tooltip", tooltip);
 }
-export function getLanguage(): string { return "en"; }
+let mockLanguage = "en";
+/** Die Sprache, die `getLanguage()` liefert (Standard `en`); ohne Argument oder mit leerem Text zurück auf `en`. Für Konsumenten, die die Obsidian-Sprache lesen
+ *  (`detectLang`, Seeding in der Oberflächensprache) und ihre deutschen Zweige prüfen. Nach dem Test zurücksetzen (`afterEach(() => __setMockLanguage())`). */
+export function __setMockLanguage(lang?: string): void { mockLanguage = lang === undefined || lang === "" ? "en" : lang; }
+export function getLanguage(): string { return mockLanguage; }
 
 // ---------------------------------------------------------------------------
 // Welle 19: Zusätze aus den Hand-Kopien (calendar-notes, health-vitals/vault-rag).
 // ---------------------------------------------------------------------------
-const FRONTMATTER_RE = /^---\r?\n([\s\S]*?)\r?\n---[ \t]*\r?\n?/;
+// Der Mock hat keine Importe (er wird einzeln vendort), darum liest er den Block selbst: dieselbe zeilenweise Regel wie `locateFrontmatter` (src/pure/frontmatter.ts), gemessen an Obsidian
+// (`pilot/frontmatter-leser.ts`, Tabelle im Kopf von frontmatter.ts): öffnender Zaun genau `---` in Zeile 1, schließend die ERSTE Zeile, die genau `---` ist (`---x` und `---` mit Leerraum dahinter nicht), zwei Zaunzeilen nacheinander sind ein
+// leerer Block, das Dateiende darf die schließende Zeile beenden. `tests/frontmatter-leser.test.ts` hält beide Leser auf denselben Dokumenten gleich. Nicht gebaut: YAML lesen.
+function mockLocateFrontmatter(content: string): { from: number; raw: string; bodyFrom: number } | null {
+  const first = /^---\r?\n/.exec(content);
+  if (!first) return null;
+  const from = first[0].length;
+  let pos = from;
+  for (;;) {
+    const nl = content.indexOf("\n", pos);
+    const lineEnd = nl === -1 ? content.length : nl;
+    const line = content.slice(pos, content[lineEnd - 1] === "\r" && lineEnd > pos ? lineEnd - 1 : lineEnd);
+    if (/^---$/.test(line)) {
+      const bodyFrom = nl === -1 ? content.length : nl + 1;
+      return { from, raw: pos === from ? "" : content.slice(from, pos - (content[pos - 2] === "\r" ? 2 : 1)), bodyFrom };
+    }
+    if (nl === -1) return null;
+    pos = nl + 1;
+  }
+}
 
 /** `getFrontMatterInfo(content)` (calendar-notes, Welle 19): Nachbildung nach `obsidian.d.ts`. Erkennt nur den einfachen
  *  `---\n…\n---`-Block am Dateianfang, ohne YAML zu lesen — gebraucht werden die Offsets (`contentStart` = Beginn des Rumpfes).
- *  Grenzen: ein leerer Block (`---\n---\n`) gilt als „kein Block“, und `frontmatter` ist der Text ohne die Begrenzer.
+ *  Grenzen: `frontmatter` ist der Text ohne die Begrenzer und ohne das Zeilenende davor (die echte Funktion liefert es mit, gemessen 1.15.1: `to` liegt dort eins höher);
+ *  `exists` und `contentStart` stimmen mit der echten Funktion überein (leerer Block = Block, schließende Zeile genau `---`, 0.79.2).
  *  `from`/`to` zählen die Zeichen des Blocktextes im Original, auch bei CRLF (die Hand-Kopie rechnete `from` mit 4 fest). */
 export function getFrontMatterInfo(content: string): { exists: boolean; frontmatter: string; from: number; to: number; contentStart: number } {
-  const m = FRONTMATTER_RE.exec(content);
-  if (!m) return { exists: false, frontmatter: "", from: 0, to: 0, contentStart: 0 };
-  const block = m[1] ?? "";
-  const from = content.indexOf("\n") + 1;
-  return { exists: true, frontmatter: block, from, to: from + block.length, contentStart: m[0].length };
+  const span = mockLocateFrontmatter(content);
+  if (!span) return { exists: false, frontmatter: "", from: 0, to: 0, contentStart: 0 };
+  return { exists: true, frontmatter: span.raw, from: span.from, to: span.from + span.raw.length, contentStart: span.bodyFrom };
 }
 
 /** `SecretComponent` (Obsidian 1.11.1; calendar-notes, Welle 19): ein VERWEIS auf einen Schlüsselbund-Eintrag, kein Passwortfeld.
@@ -1074,7 +1127,10 @@ function momentFormat(d: Date, fmt: string): string {
  *  wirft** statt es roh durchzureichen: still falsche Ausgabe ließe einen Test den Mock prüfen statt den Prüfling. Die unterstützten Tokens sind in
  *  `tests/daily-notes.test.ts` gegen das echte Paket gemessen. Wer mehr braucht, überschreibt `moment` im eigenen `tests/__mocks__/obsidian.ts`
  *  (das echte Paket kommt mit `obsidian` ins `node_modules`; der Mock selbst bleibt ohne externe Importe). `moment.locale()` liefert `"en"`. */
-export function moment(input?: Date | number): { format(fmt?: string): string; toDate(): Date; valueOf(): number; isValid(): boolean } {
+export function moment(input?: Date | number | string, format?: string, strict?: boolean): { format(fmt?: string): string; toDate(): Date; valueOf(): number; isValid(): boolean } {
+  // Die Parse-Form `moment(text, format, strict)` (kuro-gamification `VaultReader`) kennt der Mock nicht: ein stilles `new Date(text)` ließe
+  // einen Test den Mock prüfen statt den Prüfling. Wer parst, überschreibt `moment` im eigenen Mock (echtes Paket).
+  if (format !== undefined) throw new Error(`obsidian-mock: moment(${JSON.stringify(input)}, ${JSON.stringify(format)}, ${String(strict)}) parst nicht nach — moment im eigenen Mock überschreiben.`);
   const d = input === undefined ? new Date() : new Date(input);
   return {
     format: (fmt = "YYYY-MM-DDTHH:mm:ss") => momentFormat(d, fmt),

@@ -1,4 +1,4 @@
-// vendored from code-kit@0.64.0, src/ts/pure/capabilities.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.80.0, src/ts/pure/capabilities.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { ThinkingSupport } from "./reasoning";
 import { familyFromName, type BackendId } from "./sampling-profiles";
 
@@ -103,7 +103,9 @@ export function parseLmStudioV1(json: unknown, model: string): Capabilities | nu
   if (!m) return null;
   const caps = (m.capabilities ?? {}) as { vision?: unknown; reasoning?: unknown };
   const vision: Confidence = caps.vision === true ? "confirmed" : "no";
-  const canThink = caps.reasoning != null;
+  // An object (`{ allowed_options, default }`) or `true` is thinking; `false`, `null` and other scalars are not. Measured against LM Studio
+  // 0.4.28+2 on 2026-11-12: 8 models, `reasoning` is an object or the key is missing, never `false`.
+  const canThink = caps.reasoning === true || isRecord(caps.reasoning);
   return {
     vision,
     thinking: canThink ? { support: "hybrid", confidence: "confirmed" } : { support: "none", confidence: "no" },

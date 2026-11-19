@@ -1,6 +1,6 @@
 /* Nur Theme-CSS-Variablen (UI-STANDARD). Praefix lem-. Kein !important. */
 
-/* uebernommen aus src/vendor/kit-obsidian/endpoint-list.ts (ENDPOINT_LIST_CSS), obsidian-kit 0.59.1, 2026-10-12 */
+/* uebernommen aus src/vendor/kit-obsidian/endpoint-list.ts (ENDPOINT_LIST_CSS), obsidian-kit 0.101.0, 2026-11-19 */
 /* Pro-Zeile-Status der Endpunkt-Fallback-Liste: Form trägt die Bedeutung, Farbe sekundär (WCAG 1.4.1). */
 .okit-ep-status { display: inline-flex; align-items: center; margin-right: 8px; vertical-align: middle; color: var(--text-muted); }
 .okit-ep-status svg { width: 14px; height: 14px; }
@@ -13,7 +13,8 @@
 .okit-ep-thirdparty { display: inline-flex; align-items: center; margin-right: 8px; vertical-align: middle; color: var(--text-muted); }
 .okit-ep-thirdparty svg { width: 14px; height: 14px; }
 .okit-ep-secret { color: var(--text-muted); font-size: var(--font-ui-small); margin-right: 8px; }
-.okit-ep-extra { flex: 0 0 100%; order: 2; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 4px; }
+/* Der Zusatzcontainer sitzt im Control der Zeile und erbte dessen text-align: end; die Namen der Zusatzzeilen standen im schmalen Fenster rechtsbündig, versetzt zum Schalter (gemessen in llm-endpoint-manager f0d4a69, Fenster 610 px). */
+.okit-ep-extra { flex: 0 0 100%; order: 2; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 4px; text-align: start; }
 /* Rolle der Zeile als Text unter den Feldern: „aktiv" / „erreichbar, aber Platz N" / … .
    Erreichbarkeit trägt das Icon (Form), die Rolle dieser Text — keins von beiden über Farbe
    allein (WCAG 1.4.1). Die frühere Auszeichnung saß auf dem Icon-Container und war wirkungslos:
@@ -124,9 +125,6 @@
 /* Die Kit-Regeln für die Endpunkt-Zeile sind seit 0.43.0 Kindselektoren (`.okit-ep-row > …`) und treffen
    die verschachtelten Zusatzzeilen nicht mehr; der frühere Rückbau (`display: block` auf den Info-Block,
    `width: auto` auf das Control) ist damit überflüssig. */
-/* Die Zeile des Endpunkts vererbt `text-align: end` an die Zusatzzeilen: im schmalen Fenster stand „Aktiv“ rechtsbündig in seinem Namensfeld, versetzt
-   zum Schalter darunter (gemessen am Bild, Fenster 610 px). Der Kit-Container ist ein umbrechendes Flex-Feld und bleibt es. */
-.okit-ep-extra { text-align: start; }
 .okit-ep-extra .setting-item { flex-wrap: wrap; gap: var(--size-4-2); }
 /* Die Fähigkeiten-Beschriftung ist ein ganzer Satz — eigene Zeile über den vier Schaltern statt
    daneben gequetscht (schmales Fenster, Screenshot 2026-09-25). */

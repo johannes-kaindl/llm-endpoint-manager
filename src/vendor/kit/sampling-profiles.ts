@@ -1,4 +1,4 @@
-// vendored from code-kit@0.28.1, src/ts/pure/sampling-profiles.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.80.0, src/ts/pure/sampling-profiles.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Request profiles for local and hosted LLM backends: which sampling values, which
  *  reasoning_effort and which minimum token budget a plugin sends, per model family × mode,
  *  and which of those fields a backend actually honours.
@@ -27,15 +27,19 @@ export type ModeId = (typeof MODE_IDS)[number];
 export const BACKEND_IDS = ["lmstudio", "openwebui", "ollama", "openai", "anthropic", "unknown"] as const;
 export type BackendId = (typeof BACKEND_IDS)[number];
 
-export const THINKING_LEVELS = ["off", "low", "medium", "high"] as const;
+/** Order matters: it is the distance {@link resolveThinkingLevel} clamps a stored level by. `xhigh` and `max` are Claude's two
+ *  levels above `high` (0.39.0); every local family carries the value and the reserve of `high` there and never offers them.
+ *  `minimal` (0.65.0) sits between `off` and `low` and is offered by gpt-oss alone, whose `off` cannot be turned off and is sent
+ *  as `minimal`: it is the name of that state. Every other family carries the value and the reserve of `low` there and never offers it. */
+export const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
 export type ThinkingLevel = (typeof THINKING_LEVELS)[number];
 
 /** Sampling fields a family supplies (temperature comes from the mode). */
 export type FamilyField = "top_p" | "top_k" | "min_p" | "presence_penalty";
-export type FieldId = "temperature" | FamilyField | "reasoning_effort" | "max_tokens";
+export type FieldId = "temperature" | FamilyField | "reasoning_effort" | "max_tokens" | "seed";
 /** Display and explanation order. */
 export const FIELD_ORDER: readonly FieldId[] = [
-  "temperature", "top_p", "top_k", "min_p", "presence_penalty", "reasoning_effort", "max_tokens",
+  "temperature", "top_p", "top_k", "min_p", "presence_penalty", "reasoning_effort", "max_tokens", "seed",
 ];
 
 export type Evidence = "measured" | "unmeasured";
@@ -77,6 +81,9 @@ export interface ModeProfile { temperature: Sourced<number>; thinking: ThinkingL
 export interface BackendProfile {
   label: string;
   fields: Record<FieldId, FieldSupport>;
+  /** Why a field is not sent on this backend, where the table has a reason of its own (`seed`). The explain row of a field the backend
+   *  does not take or ignores carries it as `source`; a reason the FAMILY gives (`unsupportedFields`) goes first. */
+  fieldNotes?: Partial<Record<FieldId, string>>;
   source: string;
   /** Name of the request key `reasoning_effort` is sent under when the backend calls it something else
    *  (`effort` on Anthropic). The explain row keeps the field name `reasoning_effort`. A FLAT key: the native Messages API
@@ -92,15 +99,29 @@ const ms = (value: string, source: string): Sourced<string> => ({ value, source,
 const us = (value: string, source: string): Sourced<string> => ({ value, source, evidence: "unmeasured" });
 
 const CLAUDE_SAMPLING = "Anthropic docs (claude-api skill 2026-10-06; OpenAI compatibility page 2026-10-16): temperature, top_p, top_k removed on Claude Fable 5/5.1, Opus 5.5/5/4.8/4.7, non-default values refused on Sonnet 5.5 and Haiku 5.5; compatibility layer: temperature below 1 and top_p other than 0.99 return 400 on Claude 4.7 and newer";
-const CLAUDE_EFFORT = "Anthropic docs (claude-api skill 2026-10-06): output_config.effort low/medium/high/xhigh/max; not called by us";
-const CLAUDE_OFF = "Anthropic docs (claude-api skill 2026-10-06): thinking {type: disabled} returns 400 on Opus 5.5 and Sonnet 5.5, thinking is always on on Fable 5/5.1, so off is the lowest effort";
-const CLAUDE_RESERVE = "Anthropic docs (claude-api skill 2026-10-06): max_tokens includes the adaptive thinking, default ~16000; conservative, unmeasured";
+const CLAUDE_REFUSED = "HTTP 400 on Claude 4.7 and newer; also withheld for Opus 4.6, Sonnet 4.6 and Opus 4.5, which accept it: the family decides, not the model";
+const CLAUDE_EFFORT = "Anthropic docs (effort page and claude-api skill, 2026-10-26; effort page retrieved again 2026-10-27): output_config.effort low/medium/high/xhigh/max, sent by the transport (anthropic-wire) when GET /v1/models reports effort.supported; which model takes which level: CLAUDE_MODEL_LEVELS";
+const CLAUDE_OFF = "Anthropic docs (effort page and claude-api skill, 2026-10-26): off is the lowest effort because our transport never sends thinking disabled; the API itself takes disabled up to effort high on Haiku 5.5 and Opus 5 and between_tools on Sonnet 5.5, returns 400 for it on Opus 5.5, and thinking is always on on Fable 5/5.1";
+const CLAUDE_RESERVE = "Anthropic docs (claude-api skill 2026-10-06): max_tokens includes the adaptive thinking, default ~16000; conservative, unmeasured. For xhigh and max the reserve is 64000, see below";
+const CLAUDE_RESERVE_TOP = "Anthropic docs (effort page, retrieved 2026-10-27, https://platform.claude.com/docs/en/build-with-claude/effort): at xhigh or max set a large max_tokens, \"starting at 64k tokens and tuning from there is a reasonable default\" (Opus 5, 4.8, 4.7); unmeasured. Below the output limit of every model that was read (128K; the models with 64K have neither xhigh nor max), but a non-streaming request with a large max_tokens can run into the request time limit (HTTP 504), which is why the wire layer keeps 16000 for non-streaming";
 const cn = (value: string, source: string): Sourced<string> => ({ value, source, evidence: "unmeasured" });
+const NOT_OFFERED = "not offered (thinkingLevels): same as high";
+/** The four levels a local family has, completed with `xhigh` and `max` as copies of `high` and `minimal` as a copy of `low`
+ *  (`thinkingLevels` never offers them there, but the records stay complete for `familyThinking` and its callers). A family that
+ *  does offer `minimal` (gpt-oss) passes its own. */
+function withAbove<V>(base: Record<"off" | "low" | "medium" | "high", Sourced<V>> & { minimal?: Sourced<V> }): Record<ThinkingLevel, Sourced<V>> {
+  const above = (): Sourced<V> => ({ value: base.high.value, source: NOT_OFFERED, evidence: "unmeasured" });
+  const minimal: Sourced<V> = base.minimal ?? { value: base.low.value, source: "not offered (thinkingLevels): same as low", evidence: "unmeasured" };
+  return { ...base, minimal, xhigh: above(), max: above() };
+}
 const QWEN38_CARD = "model card Qwen/Qwen3.8-27B (retrieved 2026-09-20)";
 const QWEN_GREEDY = "Qwen docs quickstart (Qwen3): no greedy decoding while thinking; transferred, supported by harness night run 2026-09-19";
 const HARNESS = "llm-benchmark-harness night run 2026-09-19, max reasoning tokens per level, rounded up";
 const GEMMA_LMS = "kitcc-w22 2026-10-14, google/gemma-4-e4b on LM Studio (one model size): none ignored, thought in content; low/minimal/medium/high/no field think into reasoning_content";
 const LMS_EFFORT = "llm-setup 2026-09-18, reasoning tokens none 0 / low 226 / medium 251 / xhigh 930";
+const QWEN36_LMS = "koda-w30 2026-11-03 (one run per level) and kit round 2026-11-14 (three runs per level, one longer question, no tool), qwen/qwen3.6-35b-a3b on LM Studio (MLX 4bit), characters of reasoning_content: none 0/0/0 · low 14132/9673/11649 · medium 4864/7613/4667 · high 8338/16423/5656";
+const QWEN36_LMS_OFF = `${QWEN36_LMS}; none switches thinking off (0 characters in 3 of 3 runs)`;
+const QWEN36_LMS_LEVEL = `${QWEN36_LMS}; the word is accepted and the model thinks, but the length shows no order low < medium < high (effect of the level on length unproven; measured on LM Studio only, one model size)`;
 
 export const FAMILIES: Record<FamilyId, FamilyProfile> = {
   "qwen3.8": {
@@ -110,36 +131,36 @@ export const FAMILIES: Record<FamilyId, FamilyProfile> = {
       top_p: u(0.8, QWEN38_CARD), top_k: u(20, QWEN38_CARD), min_p: u(0, QWEN38_CARD),
       presence_penalty: u(1.5, QWEN38_CARD),
     },
-    effort: {
+    effort: withAbove({
       off: ms("none", LMS_EFFORT), low: ms("low", LMS_EFFORT),
       medium: ms("medium", LMS_EFFORT), high: ms("xhigh", LMS_EFFORT),
-    },
+    }),
     canTurnOff: true,
     thinkingTemperatureFloor: u(0.6, QWEN_GREEDY),
-    reserve: { off: u(0, "no thinking"), low: u(1024, HARNESS), medium: u(2048, HARNESS), high: u(32768, HARNESS) },
+    reserve: withAbove({ off: u(0, "no thinking"), low: u(1024, HARNESS), medium: u(2048, HARNESS), high: u(32768, HARNESS) }),
   },
   "qwen3.6": {
     label: "Qwen 3.6",
     thinking: { top_p: u(0.95, "LM Studio hub model.yaml (llm-setup)"), top_k: u(20, "LM Studio hub model.yaml (llm-setup)") },
     noThinking: { top_p: u(0.95, "LM Studio hub model.yaml (llm-setup)"), top_k: u(20, "LM Studio hub model.yaml (llm-setup)") },
-    effort: {
-      off: us("none", "transferred from qwen3.8"), low: us("low", "transferred from qwen3.8"),
-      medium: us("medium", "transferred from qwen3.8"), high: us("high", "transferred from qwen3.8"),
-    },
+    effort: withAbove({
+      off: ms("none", QWEN36_LMS_OFF), low: ms("low", QWEN36_LMS_LEVEL),
+      medium: ms("medium", QWEN36_LMS_LEVEL), high: ms("high", QWEN36_LMS_LEVEL),
+    }),
     canTurnOff: true,
     thinkingTemperatureFloor: u(0.6, QWEN_GREEDY),
-    reserve: { off: u(0, "no thinking"), low: u(1024, "transferred from qwen3.8"), medium: u(2048, "transferred from qwen3.8"), high: u(32768, "transferred from qwen3.8") },
+    reserve: withAbove({ off: u(0, "no thinking"), low: u(1024, "transferred from qwen3.8"), medium: u(2048, "transferred from qwen3.8"), high: u(32768, "transferred from qwen3.8") }),
   },
   gemma4: {
     label: "Gemma 4",
     thinking: { top_p: u(0.95, "Gemma 4 model card (llm-configs 2026-09-17)"), top_k: u(64, "Gemma 4 model card (llm-configs 2026-09-17)") },
     noThinking: { top_p: u(0.95, "Gemma 4 model card (llm-configs 2026-09-17)"), top_k: u(64, "Gemma 4 model card (llm-configs 2026-09-17)") },
-    effort: {
+    effort: withAbove({
       off: ms("none", "llm-configs 2026-09-17, verdigado-think: 583 -> 0 reasoning chars"),
       low: us("low", "unmeasured"), medium: us("medium", "unmeasured"), high: us("high", "unmeasured"),
-    },
+    }),
     canTurnOff: true,
-    reserve: { off: u(0, "no thinking"), low: u(1024, "unmeasured, conservative"), medium: u(2048, "unmeasured, conservative"), high: u(8192, "unmeasured, conservative") },
+    reserve: withAbove({ off: u(0, "no thinking"), low: u(1024, "unmeasured, conservative"), medium: u(2048, "unmeasured, conservative"), high: u(8192, "unmeasured, conservative") }),
     byBackend: {
       lmstudio: {
         canTurnOff: false,
@@ -152,33 +173,37 @@ export const FAMILIES: Record<FamilyId, FamilyProfile> = {
     label: "gpt-oss",
     thinking: { top_p: u(1.0, "openai/gpt-oss repo (llm-configs 2026-09-17)") },
     noThinking: { top_p: u(1.0, "openai/gpt-oss repo (llm-configs 2026-09-17)") },
-    effort: {
+    effort: withAbove({
       off: ms("minimal", "llm-configs, verdigado-pro: none 187 / low 55 / minimal 41 reasoning chars"),
+      minimal: ms("minimal", "llm-configs, verdigado-pro: none 187 / low 55 / minimal 41 reasoning chars (measured on verdigado-pro only; LM Studio and direct Ollama unmeasured)"),
       low: ms("low", "llm-configs, verdigado-pro: 55 reasoning chars"),
       medium: us("medium", "unmeasured"), high: us("high", "unmeasured"),
-    },
+    }),
     canTurnOff: false,
-    reserve: {
+    reserve: withAbove({
       off: m(256, "llm-configs: max_tokens 40 left content empty, 60 answered; 256 as margin"),
+      minimal: m(256, "llm-configs: max_tokens 40 left content empty, 60 answered; 256 as margin (the reserve of the off request, which minimal now names)"),
       low: u(1024, "unmeasured"), medium: u(2048, "unmeasured"), high: u(8192, "unmeasured"),
-    },
+    }),
   },
   claude: {
     label: "Claude",
     thinking: {},
     noThinking: {},
     effort: {
-      off: us("low", CLAUDE_OFF), low: us("low", CLAUDE_EFFORT),
+      off: us("low", CLAUDE_OFF), minimal: us("low", CLAUDE_OFF), low: us("low", CLAUDE_EFFORT),
       medium: us("medium", CLAUDE_EFFORT), high: us("high", CLAUDE_EFFORT),
+      xhigh: us("xhigh", CLAUDE_EFFORT), max: us("max", CLAUDE_EFFORT),
     },
     canTurnOff: false,
     reserve: {
-      off: u(2048, CLAUDE_RESERVE), low: u(2048, CLAUDE_RESERVE), medium: u(4096, CLAUDE_RESERVE), high: u(16000, CLAUDE_RESERVE),
+      off: u(2048, CLAUDE_RESERVE), minimal: u(2048, CLAUDE_RESERVE), low: u(2048, CLAUDE_RESERVE), medium: u(4096, CLAUDE_RESERVE), high: u(16000, CLAUDE_RESERVE),
+      xhigh: u(64000, CLAUDE_RESERVE_TOP), max: u(64000, CLAUDE_RESERVE_TOP),
     },
     unsupportedFields: {
-      temperature: cn("HTTP 400 on Claude 4.7 and newer", CLAUDE_SAMPLING),
-      top_p: cn("HTTP 400 on Claude 4.7 and newer", CLAUDE_SAMPLING),
-      top_k: cn("HTTP 400 on Claude 4.7 and newer", CLAUDE_SAMPLING),
+      temperature: cn(CLAUDE_REFUSED, CLAUDE_SAMPLING),
+      top_p: cn(CLAUDE_REFUSED, CLAUDE_SAMPLING),
+      top_k: cn(CLAUDE_REFUSED, CLAUDE_SAMPLING),
       min_p: cn("not a Claude parameter", CLAUDE_SAMPLING),
       presence_penalty: cn("not a Claude parameter (ignored by the compatibility layer)", CLAUDE_SAMPLING),
     },
@@ -198,8 +223,9 @@ export const MODES: Record<ModeId, ModeProfile> = {
 
 const STANDARD_ONLY: Record<FieldId, FieldSupport> = {
   temperature: "accepted", top_p: "accepted", top_k: "unsupported", min_p: "unsupported",
-  presence_penalty: "unsupported", reasoning_effort: "accepted", max_tokens: "accepted",
+  presence_penalty: "unsupported", reasoning_effort: "accepted", max_tokens: "accepted", seed: "unsupported",
 };
+const SEED_UNMEASURED = "seed: not measured on this backend, so not sent (the table holds `unsupported` for what it has not measured)";
 
 export const BACKENDS: Record<BackendId, BackendProfile> = {
   lmstudio: {
@@ -207,7 +233,13 @@ export const BACKENDS: Record<BackendId, BackendProfile> = {
     fields: {
       temperature: "effective", top_p: "effective", top_k: "effective", min_p: "effective",
       presence_penalty: "ignored", reasoning_effort: "effective", max_tokens: "effective",
+      // Measured 2026-11-18 on LM Studio at localhost:1234 with the model that was loaded (qwen2.5-coder-7b, /api/v0/models state loaded; nothing was
+      // loaded or unloaded): POST /v1/chat/completions, temperature 1, max_tokens 40, stream false, two prompts. The same request with `seed: 42` twice
+      // gave two DIFFERENT texts on both prompts (0 of 2 equal), `seed: 43` another again. The field is accepted and has no effect, so `ignored`. One
+      // model and the chat completions endpoint only; a model or a runtime that honours it would change this row. `seed: 0` is in range and unmeasured.
+      seed: "ignored",
     },
+    fieldNotes: { seed: "measured 2026-11-18 on LM Studio (qwen2.5-coder-7b, /v1/chat/completions, temperature 1, max_tokens 40): the same request with seed 42 twice gave different texts on two prompts, so the seed has no effect and is not sent" },
     source: "llm-setup setup.md § Sampling, § Penalty-Felder, § top_k/top_p/min_p (6f75737, qwen3.8 only)",
   },
   openwebui: {
@@ -215,6 +247,9 @@ export const BACKENDS: Record<BackendId, BackendProfile> = {
     fields: {
       temperature: "effective", top_p: "effective", top_k: "accepted", min_p: "accepted",
       presence_penalty: "accepted", reasoning_effort: "effective", max_tokens: "effective",
+      // Measured by focus-crew on the LGS AI (Open WebUI), source `llm-configs docs/reference/openwebui-api.md`, as reported in the inbox note "Vault Crews
+      // — Anforderungen aus focus-crew" (2026-11-17): `seed` takes effect. Not re-measured here. `seed: 0` is in range and unmeasured there.
+      seed: "effective",
     },
     source: "llm-configs openwebui-api.md § Welche Parameter ankommen (Open WebUI 0.11.3, 2026-09-17)",
   },
@@ -222,15 +257,16 @@ export const BACKENDS: Record<BackendId, BackendProfile> = {
     label: "Anthropic",
     fields: {
       temperature: "unsupported", top_p: "unsupported", top_k: "unsupported", min_p: "unsupported",
-      presence_penalty: "unsupported", reasoning_effort: "accepted", max_tokens: "accepted",
+      presence_penalty: "unsupported", reasoning_effort: "accepted", max_tokens: "accepted", seed: "unsupported",
     },
-    source: "Anthropic docs (claude-api skill 2026-10-06): no sampling fields (400 on Claude 4.7 and newer), depth through output_config.effort, max_tokens required and includes the thinking; not called by us",
+    fieldNotes: { seed: "the Anthropic Messages API has no seed parameter; anthropic-wire passes only max_tokens, stop and effort on" },
+    source: "Anthropic docs (claude-api skill 2026-10-06): no sampling fields (400 on Claude 4.7 and newer), depth through output_config.effort, max_tokens required and includes the thinking; the obsidian-kit transport sends output_config.effort (the wire layer is anthropic-wire, in this library since 0.38.0); levels per model: CLAUDE_MODEL_LEVELS",
     effortParam: "effort",
     effortValues: ["low", "medium", "high", "xhigh", "max"],
   },
-  ollama: { label: "Ollama", fields: STANDARD_ONLY, source: "unmeasured: standard fields only" },
-  openai: { label: "OpenAI", fields: STANDARD_ONLY, source: "unmeasured: standard fields only" },
-  unknown: { label: "unknown", fields: STANDARD_ONLY, source: "unknown backend: standard fields only" },
+  ollama: { label: "Ollama", fields: STANDARD_ONLY, fieldNotes: { seed: SEED_UNMEASURED }, source: "unmeasured: standard fields only" },
+  openai: { label: "OpenAI", fields: STANDARD_ONLY, fieldNotes: { seed: SEED_UNMEASURED }, source: "unmeasured: standard fields only" },
+  unknown: { label: "unknown", fields: STANDARD_ONLY, fieldNotes: { seed: SEED_UNMEASURED }, source: "unknown backend: standard fields only" },
 };
 
 export const FAMILY_PATTERNS: readonly [RegExp, FamilyId][] = [
@@ -238,15 +274,20 @@ export const FAMILY_PATTERNS: readonly [RegExp, FamilyId][] = [
   [/qwen3\.6/i, "qwen3.6"],
   [/gemma[-_]?4/i, "gemma4"],
   [/gpt-oss/i, "gpt-oss"],
-  // Claude 4.7 and newer, where the sampling fields are refused with HTTP 400 (the family's `unsupportedFields`): fable, mythos,
-  // opus 4.7/4.8/5…, sonnet 5…, haiku 5…. Earlier models (Opus 4.6, Sonnet 4.6, Haiku 4.5, …) accept sampling and stay
-  // unplaced, as do `claude-3-…`, the order distills write (`Claude-4.6-Opus`) and names that only start with the word
+  // The models with an effort parameter, which is the dropdown (`thinkingLevels`) and what `resolveRequestParams` sends from one
+  // table: fable, mythos, opus 4.5/4.6/4.7/4.8/5…, sonnet 4.6 and 5…, haiku 5…. Unplaced stay Sonnet 4.5, Haiku 4.5 and Opus 4.1
+  // (no effort), `claude-3-…`, the order distills write (`Claude-4.6-Opus`) and names that only start with the word
   // (`claude-forge`). Last on purpose: a local distill that carries both names (`qwen3.6-claude-opus-distill`) is the family of
-  // its weights. A new generation needs a line here, and a test.
+  // its weights. A new generation needs a line here, in `CLAUDE_MODEL_LEVELS`, and a test.
+  // **Cost of placing 4.6 and Opus 4.5 (0.39.0):** `unsupportedFields` is a property of the family, not of the model, so the kit now
+  // withholds `temperature`, `top_p` and `top_k` from these three on EVERY backend, also where Anthropic still accepts them (Open
+  // WebUI: the compatibility layer answers 400 only from 4.7 on). Only the 400 of 4.7 and newer is a refusal; for 4.6 and 4.5 it is
+  // a loss of sampling the kit chooses. A per-model condition would be a second kind of rule (model × field); it waits for a user it hits.
   [/claude-fable/i, "claude"],
   [/claude-mythos/i, "claude"],
   [/claude-opus-5/i, "claude"],
-  [/claude-opus-4-[78]/i, "claude"],
+  [/claude-opus-4-[5678]/i, "claude"],
+  [/claude-sonnet-4-6/i, "claude"],
   [/claude-sonnet-5/i, "claude"],
   [/claude-haiku-5/i, "claude"],
 ];
@@ -291,10 +332,11 @@ const isKnownBackend = (b: unknown): b is BackendId => typeof b === "string" && 
 const idText = (v: unknown): string => (typeof v === "string" ? v : Object.prototype.toString.call(v));
 const UNKNOWN_SRC = "family not in this table: generic values";
 const UNKNOWN_EFFORT: Record<ThinkingLevel, Sourced<string>> = {
-  off: us("none", UNKNOWN_SRC), low: us("low", UNKNOWN_SRC), medium: us("medium", UNKNOWN_SRC), high: us("high", UNKNOWN_SRC),
+  off: us("none", UNKNOWN_SRC), minimal: us("low", UNKNOWN_SRC), low: us("low", UNKNOWN_SRC), medium: us("medium", UNKNOWN_SRC), high: us("high", UNKNOWN_SRC),
+  xhigh: us("high", UNKNOWN_SRC), max: us("high", UNKNOWN_SRC),
 };
 const UNKNOWN_RESERVE: Record<ThinkingLevel, Sourced<number>> = {
-  off: u(0, UNKNOWN_SRC), low: u(0, UNKNOWN_SRC), medium: u(0, UNKNOWN_SRC), high: u(0, UNKNOWN_SRC),
+  off: u(0, UNKNOWN_SRC), minimal: u(0, UNKNOWN_SRC), low: u(0, UNKNOWN_SRC), medium: u(0, UNKNOWN_SRC), high: u(0, UNKNOWN_SRC), xhigh: u(0, UNKNOWN_SRC), max: u(0, UNKNOWN_SRC),
 };
 
 /** The thinking table of a family on one backend: the family's own, with what that backend changes laid over it
@@ -317,11 +359,143 @@ export function familyThinking(family: FamilyId, backend: BackendId | undefined)
   };
 }
 
+/** One line of the Claude table: which effort levels a model takes and which one the API runs when none is sent. Read from the
+ *  Anthropic documentation, one `source` per line (page and day). `off` is never on a list: for Claude it is the lowest level, not a
+ *  state of its own (`canTurnOff` false). `defaultLevel` is the default OF THE API (what runs when `effort` is omitted), not what the
+ *  kit sends: the kit sends the level of the mode (`thinkingFor`). `maxOutput` is the model's synchronous output limit in tokens, or
+ *  `null` where neither a model page was read nor the API lists the model (the two Mythos rows). */
+export interface ClaudeModelLevels {
+  pattern: RegExp;
+  levels: readonly ThinkingLevel[];
+  defaultLevel: ThinkingLevel | null;
+  maxOutput: number | null;
+  source: string;
+  evidence: Evidence;
+}
+
+const EFFORT_PAGE = "https://platform.claude.com/docs/en/build-with-claude/effort";
+const OVERVIEW_PAGE = "https://platform.claude.com/docs/en/models/overview";
+const modelPage = (slug: string): string => `https://platform.claude.com/docs/en/models/${slug}/overview`;
+const API_MEASURED = "GET /v1/models (https://api.anthropic.com/v1/models) 2026-10-27: capabilities.effort.<level>.supported and max_tokens agree with this row (14 of 14 models of the key)";
+/** `measured`: the levels and `max_tokens` of the row agree with `GET /v1/models` (day and call in the source); the two Mythos rows are
+ *  not listed by the API and stay `unmeasured`. `defaultLevel` is never in the API response, it stays read from the documentation. */
+const claudeRow = (
+  pattern: RegExp, levels: readonly ThinkingLevel[], defaultLevel: ThinkingLevel | null, maxOutput: number | null, read: string, measured = true,
+): ClaudeModelLevels => ({
+  pattern, levels, defaultLevel, maxOutput,
+  source: `Anthropic docs, retrieved 2026-10-27: ${read}${measured ? `; ${API_MEASURED}` : ""}`,
+  evidence: measured ? "measured" : "unmeasured",
+});
+const L5: readonly ThinkingLevel[] = ["low", "medium", "high", "xhigh", "max"];
+const L4_MAX: readonly ThinkingLevel[] = ["low", "medium", "high", "max"];
+const L3: readonly ThinkingLevel[] = ["low", "medium", "high"];
+
+/** The effort levels per Claude model, ordered: the more specific pattern first, because a pattern is not anchored
+ *  (`claude-opus-5` also matches `claude-opus-5-5`). The patterns stay in the portable subset of {@link FAMILY_PATTERNS}. Used by
+ *  {@link thinkingLevels} for the family `claude` on the backend `anthropic` only. */
+export const CLAUDE_MODEL_LEVELS: readonly ClaudeModelLevels[] = [
+  claudeRow(/claude-mythos-preview/i, ["low", "medium", "high", "max"], "high", null,
+    `${EFFORT_PAGE}: max available, xhigh not; default high. No model page read, output limit unmeasured; not listed by GET /v1/models`, false),
+  claudeRow(/claude-fable/i, L5, "high", 128000, `${EFFORT_PAGE}: all five levels on Fable 5 and 5.1, default high; ${OVERVIEW_PAGE}: Fable 5.1 128K`),
+  claudeRow(/claude-mythos/i, L5, "high", null,
+    `${EFFORT_PAGE}: all five levels on Mythos 5 and 5.1, default high; no model page read, output limit unmeasured; not listed by GET /v1/models`, false),
+  claudeRow(/claude-opus-5-5/i, L5, "medium", 128000, `${EFFORT_PAGE}: all five levels, default medium; ${OVERVIEW_PAGE}: 128K output`),
+  claudeRow(/claude-opus-5/i, L5, "high", 128000, `${EFFORT_PAGE}: all five levels, default high, 64k max_tokens suggested at xhigh and max`),
+  claudeRow(/claude-opus-4-[78]/i, L5, "high", 128000,
+    `${EFFORT_PAGE}: all five levels on Opus 4.7 and 4.8, default high; ${modelPage("opus-4-8")}: 4.8 128K`),
+  claudeRow(/claude-sonnet-5/i, L5, "high", 128000,
+    `${EFFORT_PAGE}: all five levels on Sonnet 5 and 5.5, default high; ${OVERVIEW_PAGE}: Sonnet 5.5 128K`),
+  claudeRow(/claude-haiku-5/i, L5, "medium", 128000, `${EFFORT_PAGE}: all five levels, default medium; ${OVERVIEW_PAGE}: Haiku 5.5 128K output`),
+  claudeRow(/claude-opus-4-6/i, L4_MAX, "high", 128000, `${EFFORT_PAGE}: max available, xhigh not; ${modelPage("opus-4-6")}: 128K output, default high`),
+  claudeRow(/claude-sonnet-4-6/i, L4_MAX, "high", 128000,
+    `${EFFORT_PAGE}: max available, xhigh not (the page recommends medium, the API default is high); ${modelPage("sonnet-4-6")}: 128K output, default high`),
+  claudeRow(/claude-opus-4-5/i, L3, "high", 64000,
+    `${EFFORT_PAGE}: listed as claude-opus-4-5-20251101 without xhigh and max; ${modelPage("opus-4-5")}: 64K output, default high`),
+  claudeRow(/claude-haiku-4-5/i, [], null, 64000, `${EFFORT_PAGE}: not in the list of models with effort; ${modelPage("haiku-4-5")}: default effort not supported, 64K output`),
+  claudeRow(/claude-sonnet-4-5/i, [], null, 64000, `${EFFORT_PAGE}: not in the list of models with effort`),
+];
+
+/** What a Claude model that is in no row gets (an alias of the endpoint manager, a model that came after this table): the levels all
+ *  documented effort models share, with the API default of nearly all of them. */
+const CLAUDE_OTHER: Pick<ClaudeModelLevels, "levels" | "defaultLevel"> = { levels: L3, defaultLevel: "high" };
+
+/** The effort levels a dropdown offers for a model, and the default of the model (`null` where there is none to name).
+ *
+ *  - Family `claude` on the backend `anthropic`: the row of {@link CLAUDE_MODEL_LEVELS} for `model`, else low, medium, high. The
+ *    Claude lines apply to the family only, not to the backend alone: `resolveRequestParams` sends no `effort` for an unplaced model
+ *    (`claude-3-5-sonnet`), so a list for it would offer levels that never go out.
+ *  - Family `claude` on any other backend (Open WebUI, OpenAI-compatible): none, the compatibility layer ignores `reasoning_effort`.
+ *  - A local family: `off` where {@link familyThinking} says it can be turned off, then low, medium, high; never xhigh or max;
+ *    where it cannot be turned off and `off` is sent as `minimal` (gpt-oss, 0.65.0): `minimal` instead of `off`; no default (`null`: the kit sends the level of the mode there, there is no model default to name).
+ *  - No family: the generic table on LM Studio and Open WebUI (off, low, medium, high), none on a strict backend (`support()`).
+ *
+ *  Nothing here imports `capabilities.ts` (that module imports this one): the table patterns are the recognition. */
+export function thinkingLevels(
+  family: FamilyId | null, backend: BackendId, model?: string,
+): { levels: readonly ThinkingLevel[]; defaultLevel: ThinkingLevel | null } {
+  const none = { levels: [] as readonly ThinkingLevel[], defaultLevel: null };
+  if (family === null) return backend === "lmstudio" || backend === "openwebui" ? { levels: GENERIC_LEVELS, defaultLevel: null } : none;
+  if (!isKnownFamily(family)) return none;
+  if (family === "claude") {
+    if (backend !== "anthropic") return none;
+    const row = model === undefined ? undefined : CLAUDE_MODEL_LEVELS.find((r) => r.pattern.test(model));
+    const { levels, defaultLevel } = row ?? CLAUDE_OTHER;
+    return { levels, defaultLevel };
+  }
+  const { canTurnOff, effort } = familyThinking(family, backend);
+  if (canTurnOff) return { levels: LOCAL_LEVELS, defaultLevel: null };
+  // A family that cannot be turned off and sends `minimal` for `off` (gpt-oss): that state gets its own name, the lowest level.
+  return { levels: effort.off.value === "minimal" ? MINIMAL_LEVELS : LOCAL_LEVELS.slice(1), defaultLevel: null };
+}
+const LOCAL_LEVELS: readonly ThinkingLevel[] = ["off", "low", "medium", "high"];
+const MINIMAL_LEVELS: readonly ThinkingLevel[] = ["minimal", "low", "medium", "high"];
+const GENERIC_LEVELS = LOCAL_LEVELS;
+
+const isLevelValue = (v: unknown): v is ThinkingLevel => typeof v === "string" && (THINKING_LEVELS as readonly string[]).includes(v);
+
+/** A stored level mapped onto the list of the chosen model, for the dropdown on a model change. The ONE clamp function: there is no
+ *  second `clampThinkingLevel`.
+ *
+ *  `stored` is the level of the mode in operation, `thinkingFor(request, mode)`, never the raw `request.thinking[mode]`: this function
+ *  knows no mode. Missing and not-a-level (a hand edit, an older copy) count the same: "the caller knows no choice".
+ *  - empty list (nothing is sent for this model): a valid `stored` comes back unchanged, else `off`.
+ *  - `stored` on the list: unchanged.
+ *  - `stored` missing, invalid, or `off` on a list without `off` (for Claude, `off` is no state of its own and a stored `off` means
+ *    "no own choice", decided by Johannes 2026-10-27): the model's `defaultLevel`, or the lowest level of the list where there is none.
+ *  - any other level not on the list: the nearest one by distance in {@link THINKING_LEVELS}, a tie goes to the LOWER (cheaper) one
+ *    (`xhigh` between `high` and `max` on Opus 4.6 becomes `high`). */
+export function resolveThinkingLevel(
+  stored: ThinkingLevel | undefined, family: FamilyId | null, backend: BackendId, model?: string,
+): ThinkingLevel {
+  const { levels, defaultLevel } = thinkingLevels(family, backend, model);
+  const given = isLevelValue(stored) ? stored : undefined;
+  if (levels.length === 0) return given ?? "off";
+  if (given !== undefined && levels.includes(given)) return given;
+  if (given === undefined || given === "off") return defaultLevel ?? levels[0] ?? "off";
+  const at = THINKING_LEVELS.indexOf(given);
+  let best = levels[0] ?? "off";
+  for (const l of levels) {
+    const d = Math.abs(THINKING_LEVELS.indexOf(l) - at);
+    const bd = Math.abs(THINKING_LEVELS.indexOf(best) - at);
+    if (d < bd) best = l;   // `levels` runs low to high, so on a tie the first (lower) one stays
+  }
+  return best;
+}
+
 export interface ResolveInput {
   family: FamilyId | null;
   mode: ModeId;
   backend: BackendId;
   thinking: ThinkingLevel;
+  /** The model id (0.39.0, optional). With it the level is first mapped onto the list of that model by {@link resolveThinkingLevel}:
+   *  `max` on Opus 4.5 goes out as `high`, a stored `off` on a Claude model becomes the model's default. Without it the level goes
+   *  out as given, as before: on a local family `xhigh` and `max` are then the value of `high`. */
+  model?: string;
+  /** Whether the request is streamed (0.66.0, optional). `false` = a full completion in one answer: the reserve of `xhigh` and `max` is then
+   *  the one of `high` (Claude: 16000, not 64000), because a non-streaming request with a large `max_tokens` runs into the request time
+   *  limit (HTTP 504; the SDK refuses it above ~21 000). Absent or `true` = as before. Has no effect on a family whose `xhigh` and `max`
+   *  reserve is already the one of `high` (every local family). */
+  stream?: boolean;
   /** The plugin's budget. Absent = max_tokens is not sent. */
   maxTokens?: number;
   /** Already selected for this mode × family, already validated. */
@@ -331,7 +505,7 @@ export type FieldState =
   | "sent-effective" | "sent-unproven" | "not-sent-ignored" | "not-sent-unsupported"
   | "not-sent-unknown-family" | "not-sent-no-value";
 export type FieldOrigin = "mode" | "family" | "override" | "reserve" | "plugin";
-export type FieldNote = "raised-to-reserve" | "raised-to-thinking-floor" | "below-thinking-floor" | "off-not-possible";
+export type FieldNote = "raised-to-reserve" | "raised-to-thinking-floor" | "below-thinking-floor" | "off-not-possible" | "override-below-backend-min";
 export interface FieldExplain {
   field: FieldId;
   /** Set on EVERY row when the request named a backend and/or a family this table does not know: the row was decided as
@@ -352,7 +526,7 @@ export interface ResolvedRequest {
   unrecognised?: { backend?: string; family?: string };
 }
 
-export const GENERIC_EFFORT: Record<ThinkingLevel, string> = { off: "none", low: "low", medium: "medium", high: "high" };
+export const GENERIC_EFFORT: Record<ThinkingLevel, string> = { off: "none", minimal: "low", low: "low", medium: "medium", high: "high", xhigh: "high", max: "high" };
 export const FAMILY_FIELDS: readonly FamilyField[] = ["top_p", "top_k", "min_p", "presence_penalty"];
 
 interface Candidate { value: number | string; origin: FieldOrigin; source?: string; evidence?: Evidence; note?: FieldNote }
@@ -369,7 +543,11 @@ export function resolveRequestParams(rawInput: ResolveInput): ResolvedRequest {
   if (!backendKnown) unrecognised.backend = idText(rawInput.backend);
   const familyKnown = !rawInput.family || isKnownFamily(rawInput.family);
   if (!familyKnown) unrecognised.family = idText(rawInput.family);
-  const input: ResolveInput = { ...rawInput, backend: backendKnown ? rawInput.backend : "unknown", family: familyKnown ? (rawInput.family ?? null) : null };
+  const backend: BackendId = backendKnown ? rawInput.backend : "unknown";
+  const family: FamilyId | null = familyKnown ? (rawInput.family ?? null) : null;
+  // With a model, the stored level is clamped to that model's list first; every later step (floor, effort, reserve) sees the clamped one.
+  const thinking = rawInput.model === undefined ? rawInput.thinking : resolveThinkingLevel(rawInput.thinking, family, backend, rawInput.model);
+  const input: ResolveInput = { ...rawInput, backend, family, thinking };
   const fallback: ("backend" | "family")[] = [...(backendKnown ? [] : ["backend" as const]), ...(familyKnown ? [] : ["family" as const])];
   const fam = input.family ? FAMILIES[input.family] : null;
   const think = input.family ? familyThinking(input.family, input.backend) : null;
@@ -390,10 +568,16 @@ export function resolveRequestParams(rawInput: ResolveInput): ResolvedRequest {
     candidates.set("temperature", { value: mode.temperature.value, origin: "mode", source: mode.temperature.source, evidence: mode.temperature.evidence });
   }
 
-  // 2. family sampling fields
+  // 2. family sampling fields. An override below the minimum this BACKEND takes (`RANGES[f].minByBackend`: top_p on LM Studio and Ollama) is not
+  //    sent, the same as a value out of range at load time (`sanitizeRequestSettings` drops it): the field falls back to the family value, and the
+  //    row says so (`override-below-backend-min`), also where there is no family value to fall back to.
+  const overrideNotes = new Map<FieldId, FieldNote>();
   for (const f of FAMILY_FIELDS) {
     const o = ov[f];
-    if (typeof o === "number") { candidates.set(f, { value: o, origin: "override" }); continue; }
+    if (typeof o === "number") {
+      if (!belowBackendMin(f, o, input.backend)) { candidates.set(f, { value: o, origin: "override" }); continue; }
+      overrideNotes.set(f, "override-below-backend-min");
+    }
     if (!fam) { candidates.set(f, "unknown-family"); continue; }
     const s = (thinkingOn ? fam.thinking : fam.noThinking)[f];
     candidates.set(f, s ? { value: s.value, origin: "family", source: s.source, evidence: s.evidence } : "no-value");
@@ -416,15 +600,20 @@ export function resolveRequestParams(rawInput: ResolveInput): ResolvedRequest {
   if (base === undefined) {
     candidates.set("max_tokens", "no-value");
   } else {
-    const reserve = think?.reserve[input.thinking];
+    const unstreamedTop = input.stream === false && (input.thinking === "xhigh" || input.thinking === "max");
+    const reserve = think?.reserve[unstreamedTop ? "high" : input.thinking];
     if (reserve && base < reserve.value) {
-      candidates.set("max_tokens", { value: reserve.value, origin: "reserve", source: reserve.source, evidence: reserve.evidence, note: "raised-to-reserve" });
+      const source = unstreamedTop ? `${reserve.source}; non-streaming: the reserve of high instead of that of ${input.thinking}, a large max_tokens runs into the request time limit` : reserve.source;
+      candidates.set("max_tokens", { value: reserve.value, origin: "reserve", source, evidence: reserve.evidence, note: "raised-to-reserve" });
     } else {
       candidates.set("max_tokens", { value: base, origin: typeof ov.max_tokens === "number" ? "override" : "plugin" });
     }
   }
 
-  // 5. backend filter
+  // 5. seed: only from an override (no profile, family or mode default exists for it), so an unset seed is "no value" and never reaches `params`
+  candidates.set("seed", typeof ov.seed === "number" ? { value: ov.seed, origin: "override" } : "no-value");
+
+  // 6. backend filter
   const params: Record<string, number | string> = {};
   const explain: FieldExplain[] = [];
   for (const field of FIELD_ORDER) {
@@ -432,10 +621,19 @@ export function resolveRequestParams(rawInput: ResolveInput): ResolvedRequest {
     const refused = fam?.unsupportedFields?.[field];
     if (c === undefined || c === "no-value") {
       // A field the family refuses is reported as refused even where the table holds no value for it.
-      explain.push(refused ? { field, state: "not-sent-unsupported", source: refused.source, evidence: refused.evidence } : { field, state: "not-sent-no-value" });
+      const empty: FieldExplain = refused ? { field, state: "not-sent-unsupported", source: refused.source, evidence: refused.evidence } : { field, state: "not-sent-no-value" };
+      const dropped = overrideNotes.get(field);
+      if (dropped !== undefined) empty.note = dropped;
+      explain.push(empty);
       continue;
     }
-    if (c === "unknown-family") { explain.push({ field, state: "not-sent-unknown-family" }); continue; }
+    if (c === "unknown-family") {
+      const row: FieldExplain = { field, state: "not-sent-unknown-family" };
+      const dropped = overrideNotes.get(field);
+      if (dropped !== undefined) row.note = dropped;
+      explain.push(row);
+      continue;
+    }
     const effortValues = field === "reasoning_effort" ? BACKENDS[input.backend].effortValues : undefined;
     const outOfList = effortValues !== undefined && !effortValues.includes(String(c.value));
     const s = refused || outOfList ? "unsupported" : support(input.backend, field, fam !== null);
@@ -443,11 +641,13 @@ export function resolveRequestParams(rawInput: ResolveInput): ResolvedRequest {
     if (c.source !== undefined) row.source = c.source;
     if (c.evidence !== undefined) row.evidence = c.evidence;
     if (c.note !== undefined) row.note = c.note;
+    else if (overrideNotes.has(field)) row.note = overrideNotes.get(field);
     if (s === "ignored" || s === "unsupported") {
       row.state = s === "ignored" ? "not-sent-ignored" : "not-sent-unsupported";
       delete row.value;
-      // The reason the family refuses the field replaces the source of the value that was not sent.
-      if (refused) { row.source = refused.source; row.evidence = refused.evidence; }
+      // The reason the family refuses the field replaces the source of the value that was not sent; without one, the backend's own reason for the field.
+      const backendNote = BACKENDS[input.backend].fieldNotes?.[field];
+      if (refused) { row.source = refused.source; row.evidence = refused.evidence; } else if (backendNote !== undefined) { row.source = backendNote; }
     } else {
       row.state = s === "effective" ? "sent-effective" : "sent-unproven";
       params[field === "reasoning_effort" ? (BACKENDS[input.backend].effortParam ?? field) : field] = c.value;
@@ -470,20 +670,44 @@ export interface RequestSettings {
 }
 export const DEFAULT_REQUEST_SETTINGS: RequestSettings = { overrides: {}, thinking: {}, lastOnLevel: {}, levelPickerInChat: false };
 
-export const RANGES: Record<Exclude<FieldId, "reasoning_effort">, { min: number; max: number; int: boolean }> = {
+/** The range of a numeric field. `minByBackend` raises `min` on the backends it names (see {@link rangeFor}). */
+export interface FieldRange { min: number; max: number; int: boolean; minByBackend?: Partial<Record<BackendId, number>> }
+export const RANGES: Record<Exclude<FieldId, "reasoning_effort">, FieldRange> = {
   temperature: { min: 0, max: 2, int: false },
-  top_p: { min: 0.1, max: 1, int: false },   // measured: top_p <= 0.05 yields garbage on LM Studio (llm-setup 6f75737)
+  // The global minimum is 0.01 (0.01 takes effect on the LGS AI, measured by focus-crew, Open WebUI; the inbox note "Vault Crews — Anforderungen aus
+  // focus-crew", 2026-11-17). On LM Studio, top_p <= 0.05 yields garbage (measured, llm-setup 6f75737), so the minimum stays 0.1 there; Ollama runs the same
+  // llama.cpp sampler and gets the same bound, UNMEASURED. Anthropic takes no top_p at all (`unsupportedFields`). Read the range through `rangeFor`.
+  top_p: { min: 0.01, max: 1, int: false, minByBackend: { lmstudio: 0.1, ollama: 0.1 } },
   top_k: { min: 1, max: Number.MAX_SAFE_INTEGER, int: true },
   min_p: { min: 0, max: 1, int: false },
   presence_penalty: { min: 0, max: 2, int: false },
   max_tokens: { min: 1, max: Number.MAX_SAFE_INTEGER, int: true },
+  // From an override only, an integer from 0 (`seed: 0` is in range and unmeasured on every backend; a negative or fractional seed is dropped). The upper
+  // bound is the largest integer a JSON number carries exactly.
+  seed: { min: 0, max: Number.MAX_SAFE_INTEGER, int: true },
 };
-export const EFFORT_VALUES = new Set(["none", "minimal", "low", "medium", "high", "xhigh"]);
 
-export function validateOverride(field: FieldId, raw: unknown): number | string | null {
+/** The range of `field` on `backend`: `RANGES[field]` with `min` raised by `minByBackend[backend]`. Without a backend (or one that raises nothing) it is the
+ *  global range. An id the table does not hold counts as no backend (no exception). */
+export function rangeFor(field: Exclude<FieldId, "reasoning_effort">, backend?: string): { min: number; max: number; int: boolean } {
+  const r = RANGES[field];
+  const by = r.minByBackend;
+  const raised = backend !== undefined && by !== undefined && Object.prototype.hasOwnProperty.call(by, backend) ? by[backend as BackendId] : undefined;
+  return { min: raised !== undefined && raised > r.min ? raised : r.min, max: r.max, int: r.int };
+}
+
+/** `true` when `value` is in the GLOBAL range of `field` but under the minimum this backend takes. */
+function belowBackendMin(field: Exclude<FieldId, "reasoning_effort">, value: number, backend: string): boolean {
+  return value < rangeFor(field, backend).min && value >= RANGES[field].min;
+}
+export const EFFORT_VALUES = new Set(["none", "minimal", "low", "medium", "high", "xhigh", "max"]);
+
+/** The value if it is valid for `field`, else `null`. Without `backend` the GLOBAL range counts (what a stored setting is checked against: it is kept per
+ *  mode × family, not per backend); with one, the minimum of that backend counts too. `resolveRequestParams` applies the backend minimum itself. */
+export function validateOverride(field: FieldId, raw: unknown, backend?: string): number | string | null {
   if (field === "reasoning_effort") return typeof raw === "string" && EFFORT_VALUES.has(raw) ? raw : null;
   if (typeof raw !== "number" || !Number.isFinite(raw)) return null;
-  const r = RANGES[field];
+  const r = rangeFor(field, backend);
   if (raw < r.min || raw > r.max) return null;
   if (r.int && !Number.isInteger(raw)) return null;
   return raw;
@@ -580,6 +804,28 @@ export function onLevelFor(s: RequestSettings, mode: ModeId): ThinkingLevel {
   return MODES[mode].thinking !== "off" ? MODES[mode].thinking : "low";
 }
 
+/** The settings with the thinking level of ONE mode set — the write behind the model row, the settings dropdown and the chat toggle.
+ *  `thinking[mode]` becomes `level`; for any level other than `"off"` it is also remembered as `lastOnLevel[mode]`, the level
+ *  {@link onLevelFor} gives back when the toggle is switched on again. `"off"` leaves the remembered level alone (that is the whole
+ *  point of remembering it).
+ *
+ *  Returns a NEW object and writes nothing into `request`; the parts it does not change (`overrides`, `levelPickerInChat`, a field a
+ *  newer version added) are carried over by reference, as neurovim-obsidian and settings-assistant did. The caller saves. An unknown
+ *  `mode` or `level` (a dropdown value cast to the type, a hand-edited file) writes nothing and gives `request` back — the SAME object,
+ *  so the caller can tell; `sanitizeRequestSettings` would drop such a value on the next load anyway.
+ *
+ *  Origin: three copies of one rule (read 2026-10-25) — neurovim-obsidian `llm/cipherRequest.ts` (`setCipherThinking`),
+ *  settings-assistant `main.ts` (`setChatThinking`) and obsidian-kit `obsidian/request-section.ts:219`; yijing-oracle needs it too.
+ *  The first two build a new object with flat copies, as here. **obsidian-kit's differs in one respect:** it deep-clones the whole
+ *  settings first and writes into the clone, so its result shares nothing with the input; its other handlers write into that clone
+ *  (`overrides`) afterwards, which is why. The values written are the same in all three (differential test). */
+export function withThinkingLevel(request: RequestSettings, mode: ModeId, level: ThinkingLevel): RequestSettings {
+  if (!(MODE_IDS as readonly string[]).includes(mode) || !(THINKING_LEVELS as readonly string[]).includes(level)) return request;
+  const next: RequestSettings = { ...request, thinking: { ...request.thinking, [mode]: level } };
+  if (level !== "off") next.lastOnLevel = { ...request.lastOnLevel, [mode]: level };
+  return next;
+}
+
 /** What the settings UI can be told went differently from what the profile asked for.
  *  - `thinking-despite-off`: the answer holds a thought although thinking was off (and the family can be turned off).
  *  - `empty-by-budget`: no text, the thinking ate the token budget (`finish_reason` `length`).
@@ -649,6 +895,13 @@ export type TruncatedPolicy = "error" | "result";
 export function mapTruncated<R extends ChatOutcome>(r: R, policy: TruncatedPolicy): R | Extract<ChatOutcome, { ok: true }> {
   if (policy === "error" || r.ok || r.kind !== "truncated") return r;
   return { ok: true, content: r.partial, reasoning: r.reasoning, finishReason: "length", truncated: true };
+}
+
+/** Whether a response ended at the token limit: the finish reason is exactly `length` (what the OpenAI-style APIs send, and what the
+ *  Anthropic wire writes for `max_tokens`, see `mapTruncated`). One test for the callers that checked `finishReason === "length"` each
+ *  on its own (image-to-markdown, koda-agent, slide-deck, obsidian-kit chat-client, vault-rag). No case folding: `LENGTH` is not `length`. */
+export function isTruncated(finishReason: string | null | undefined): boolean {
+  return finishReason === "length";
 }
 
 /** Deviations between what the profile asked for and what came back. No retry logic here:
