@@ -1,6 +1,6 @@
 /* Nur Theme-CSS-Variablen (UI-STANDARD). Praefix lem-. Kein !important. */
 
-/* uebernommen aus src/vendor/kit-obsidian/endpoint-list.ts (ENDPOINT_LIST_CSS), obsidian-kit 0.101.0, 2026-11-19 */
+/* uebernommen aus src/vendor/kit-obsidian/endpoint-list.ts (ENDPOINT_LIST_CSS), Regel für Regel gegen obsidian-kit 0.107.0 gemessen (23 von 23 gleich), 2026-11-24 */
 /* Pro-Zeile-Status der Endpunkt-Fallback-Liste: Form trägt die Bedeutung, Farbe sekundär (WCAG 1.4.1). */
 .okit-ep-status { display: inline-flex; align-items: center; margin-right: 8px; vertical-align: middle; color: var(--text-muted); }
 .okit-ep-status svg { width: 14px; height: 14px; }
