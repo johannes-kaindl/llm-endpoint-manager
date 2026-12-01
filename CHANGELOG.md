@@ -6,7 +6,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Changed
 
-- Kit pins move to obsidian-kit 0.115.0 and code-kit 0.96.0 (no visible change).
+- Apple Intelligence (Shortcuts) endpoints now report the models entered on the endpoint (by default `apple-fm`) as their model list. Before, the list was always empty, so the model row of other plugins kept showing the hint that the endpoint gives no model list. An endpoint whose `/v1/models` fails still reports an empty list.
+- Kit pins move to obsidian-kit 0.115.0 and code-kit 0.96.0. Requests with a time limit, reading the settings and choosing the language now use the shared Kit building blocks; error messages from a failed request no longer contain keys or passwords.
 
 ## [0.10.0] — 2026-11-14
 

@@ -1,4 +1,5 @@
-import { mergeSettings } from "../vendor/kit/settings";
+import { arrayThen, validateSettings } from "../vendor/kit/settings_schema";
+import { isRecord } from "../vendor/kit/is-record";
 import type { EndpointConfig } from "../vendor/kit/endpoint_config";
 import { secretIdFor } from "../vendor/kit/secrets";
 import type { Provider, Capability, ApiModelInfo, EndpointTransport, ShortcutTransportConfig } from "../vendor/kit/endpoint-source";
@@ -182,13 +183,25 @@ export function normalizeEndpointEntry(raw: unknown, mint: () => string): Manage
   return out;
 }
 
+/** Die im Endpunkt eingetragenen Modellnamen: die Modellzeilen (`models`) in ihrer Reihenfolge, dazu das Standardmodell (`model`),
+ *  falls es dort nicht steht; ohne Doppel. Für Anbieter ohne abfragbare Modell-Liste (apple-shortcuts): dort ist die eingetragene
+ *  Zeile die Liste, eine leere Liste hieße „keine Liste“ und ließe die Modellzeile der Plugins dauerhaft einen Hinweis zeigen. */
+export function configuredModelNames(ep: Pick<ManagedEndpoint, "model" | "models">): string[] {
+  const out: string[] = [];
+  for (const id of [...(ep.models ?? []).map((m) => m.id), ep.model ?? ""]) if (id !== "" && !out.includes(id)) out.push(id);
+  return out;
+}
+
+/** data.json lesen: die oberste Ebene über code-kit `validateSettings` (geschlossene Welt: nur `endpoints` und `migrations`
+ *  kommen durch, `version` ist immer 1). Jeder Eintrag der Liste geht weiter durch `normalizeEndpointEntry`, nicht durch ein
+ *  Feld-Schema: ein Eintrag kennt optionale Felder, deren Fehlen „nicht gesetzt“ heißt (ein Default wie `model: ""` änderte die
+ *  gespeicherte Form), Felder, die voneinander abhängen (`anthropic` erzwingt `transport` und `backend`), und eine neue ID über `mint`. */
 export function loadSettings(raw: unknown, mint: () => string = newId): ManagerSettings {
-  const merged = mergeSettings(DEFAULT_SETTINGS, raw) as { endpoints?: unknown };
-  const list = Array.isArray(merged.endpoints) ? merged.endpoints : [];
-  const endpoints = list.map((e) => normalizeEndpointEntry(e, mint)).filter((e): e is ManagedEndpoint => e !== null);
-  const marks = (merged as { migrations?: unknown }).migrations;
-  const done = typeof marks === "object" && marks !== null && (marks as SettingsMigrations).embeddingOnChatModels === true;
-  return done ? { version: 1, endpoints, migrations: { embeddingOnChatModels: true } } : { version: 1, endpoints };
+  const v = validateSettings<{ endpoints: ManagedEndpoint[]; migrations: SettingsMigrations }>({ endpoints: [], migrations: {} }, raw, {
+    endpoints: arrayThen((items) => items.map((e) => normalizeEndpointEntry(e, mint)).filter((e): e is ManagedEndpoint => e !== null)),
+    migrations: (r) => (isRecord(r) && r.embeddingOnChatModels === true ? { embeddingOnChatModels: true } : {}),
+  });
+  return v.migrations.embeddingOnChatModels ? { version: 1, endpoints: v.endpoints, migrations: v.migrations } : { version: 1, endpoints: v.endpoints };
 }
 
 /** Der EINZIGE Weg nach data.json: baut jeden Eintrag neu auf, ohne `apiKey`. */

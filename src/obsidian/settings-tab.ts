@@ -12,7 +12,7 @@ import { normalizeEndpoint } from "../vendor/kit/endpoint";
 import { BACKEND_IDS, BACKENDS, FAMILIES, FAMILY_IDS, MODEL_FAMILIES, type BackendId, type FamilyId } from "../vendor/kit/sampling-profiles";
 import { probeBaseUrl, probeEndpoint, type ModelKind } from "../vendor/kit/capabilities";
 import { embeddingVerdict, modelKindAskable } from "../core/embedding-check";
-import { CAPABILITIES, PROVIDERS, DEFAULT_SHORTCUT_NAME, DEFAULT_SHORTCUT_TIMEOUT_MS, labelFromUrl, newId, withProvider, type ManagedEndpoint, type Provider } from "../core/model";
+import { CAPABILITIES, PROVIDERS, DEFAULT_SHORTCUT_NAME, DEFAULT_SHORTCUT_TIMEOUT_MS, configuredModelNames, labelFromUrl, newId, withProvider, type ManagedEndpoint, type Provider } from "../core/model";
 import { modelRows, setModelMeta, type ModelRow } from "../core/model-rows";
 import { PRESETS, capabilitiesForProvider } from "../core/provider";
 import { firstActiveUrl, materialize } from "../core/reachability";
@@ -266,7 +266,7 @@ export class LlmEndpointManagerSettingTab extends PluginSettingTab {
    *  Erst dann weiß `active()`, ob eine frühere Zeile den Platz schon belegt (sonst markierte die schnellere
    *  Zeile weiter unten sich selbst, bevor die erste geantwortet hat). */
   private rowClient(cfg: ManagedEndpoint): ReturnType<typeof clientFor> {
-    const base = clientFor(this.withToken(cfg), cfg.provider ?? "openai");
+    const base = clientFor(this.withToken(cfg), cfg.provider ?? "openai", configuredModelNames(cfg));
     const key = normalizeEndpoint(cfg.url);
     return {
       ...base,

@@ -1,21 +1,18 @@
-import { Notice, Plugin, getLanguage } from "obsidian";
+import { Notice, Plugin } from "obsidian";
 import "./i18n/strings";
-import { pickLang, setLang, t } from "./vendor/kit/i18n";
+import { t } from "./vendor/kit/i18n";
+import { initPluginLanguage } from "./vendor/kit-obsidian/plugin-language";
 import { MemorySecretStore, type SecretStore } from "./vendor/kit/secrets";
 import { obsidianSecretStore, secretStorageAvailable } from "./vendor/kit-obsidian/secrets";
 import { createManagerApi, type ManagerApiHandle } from "./core/api";
 import { LLM_ENDPOINT_MANAGER_PLUGIN_ID, type ManagerApi } from "./core/api-types";
 import { orphanSecretIds } from "./core/list-ops";
-import { loadSettings, newId, secretIdOf, toPersisted, type ManagedEndpoint, type ManagerSettings } from "./core/model";
+import { configuredModelNames, loadSettings, newId, secretIdOf, toPersisted, type ManagedEndpoint, type ManagerSettings } from "./core/model";
 import { dropEmbeddingOnChatModels } from "./core/embedding-check";
 import { materialize } from "./core/reachability";
-import { listModels, loadLmStudioModelKind, probeReachable } from "./obsidian/http";
+import { PROBE_TIMEOUT_MS, listModels, loadLmStudioModelKind, probeReachable } from "./obsidian/http";
 import { createShortcutsBridge, type ShortcutsBridge } from "./vendor/kit-obsidian/shortcuts-bridge";
 import { LlmEndpointManagerSettingTab } from "./obsidian/settings-tab";
-
-function safeGetLanguage(): string | null {
-  try { return getLanguage(); } catch { return null; }
-}
 
 export default class LlmEndpointManagerPlugin extends Plugin {
   settings: ManagerSettings = { version: 1, endpoints: [] };
@@ -26,7 +23,7 @@ export default class LlmEndpointManagerPlugin extends Plugin {
   shortcutsBridge!: ShortcutsBridge;
 
   async onload(): Promise<void> {
-    setLang(pickLang(safeGetLanguage()));
+    initPluginLanguage();
     this.settings = loadSettings(await this.loadData());
     // Konvention der Brücke (Spec § Baustein 1): `<plugin-id>-shortcut`, einmal je Plugin
     // registriert — der Probelauf-Knopf im Settings-Tab ist der einzige Aufrufer.
@@ -38,7 +35,7 @@ export default class LlmEndpointManagerPlugin extends Plugin {
       replaceSettings: async (next) => { this.settings = next; await this.saveSettings(); },
       secrets: this.secrets,
       probe: (m, provider) => probeReachable(m.config, provider),
-      listModels: (m, provider) => listModels(m.config, provider),
+      listModels: (m, provider) => listModels(m.config, provider, PROBE_TIMEOUT_MS, configuredModelNames(m.ep)),
       now: () => Date.now(),
       mint: newId,
     });

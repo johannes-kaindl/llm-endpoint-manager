@@ -40,14 +40,18 @@
         "model-list-cache",
         "timeout",
         "i18n",
-        "settings",
         "reasoning",
         "capabilities",
         "sampling-profiles",
         "think-splitter",
         "secrets",
         "model-context",
-        "is-record"
+        "is-record",
+        "settings_schema",
+        "error-message",
+        "redact",
+        "num",
+        "regexp-escape"
       ]
     },
     {
@@ -69,7 +73,9 @@
       "source": "obsidian-kit",
       "from": "src/obsidian",
       "modules": [
-        "secrets"
+        "secrets",
+        "request",
+        "plugin-language"
       ],
       "rewrite": [
         [

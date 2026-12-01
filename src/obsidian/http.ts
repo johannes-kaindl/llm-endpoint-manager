@@ -1,10 +1,10 @@
 // uebernommen aus lingotuner/src/obsidian/http.ts (probeEndpoint/listModels/clientFor), 2026-09-13 — Abweichung: Pfad und Modell-Extraktion je Provider
-import { Platform, requestUrl } from "obsidian";
+import { Platform } from "obsidian";
 import { classifyEndpointStatus, type EndpointStatus } from "../vendor/kit/endpoint_diagnostics";
 import { normalizeEndpoint } from "../vendor/kit/endpoint";
 import { authHeaders, type EndpointConfig } from "../vendor/kit/endpoint_config";
 import { ANTHROPIC_VERSION } from "../vendor/kit/anthropic-wire";
-import { withTimeout } from "../vendor/kit/timeout";
+import { requestWithTimeout } from "../vendor/kit-obsidian/request";
 import { fetchModelKind, parseModelKind, probeBaseUrl, type CapabilityFetch, type ModelKind } from "../vendor/kit/capabilities";
 import { fetchModelContext, type ModelContext } from "../vendor/kit/model-context";
 import { providerProbe } from "../core/provider";
@@ -14,27 +14,15 @@ export const PROBE_TIMEOUT_MS = 5000;
 
 type Wire = { status: number; text: string; timedOut: boolean; error: string | null };
 
-/** `window` statt `activeWindow` als Timer-Port: der Timer berührt kein DOM, die Popout-Regel
- *  zielt auf DOM-gebundene Timer, und `obsidianmd/prefer-window-timers` verlangt hier
- *  ausdrücklich `window`. */
-function toWireError(err: unknown): Wire {
-  return { status: 0, text: "", timedOut: false, error: err instanceof Error ? err.message : String(err) };
-}
-
+/** Eine Anfrage über den Kit-Baustein `requestWithTimeout` (obsidian-kit `request`, hervorgegangen aus dem früheren `send` hier):
+ *  Frist, synchroner Wurf gefangen, Fehler als Wert, Meldungen ohne Geheimnisse. Hier nur noch die Übersetzung in die `Wire`-Form,
+ *  die `probeStatus`/`listModels`/`capabilityFetch` lesen: ein Status außerhalb 2xx bleibt ein Status mit Körper (die Diagnose
+ *  braucht ihn), eine Zeitüberschreitung `timedOut`, ein Netzfehler `error`. */
 async function send(url: string, timeoutMs: number, headers?: Record<string, string>, method = "GET", body?: string): Promise<Wire> {
-  // requestUrl(...) selbst kann synchron werfen (nicht nur seine Promise ablehnen) — z. B. bei
-  // einer ungueltigen URL. Ohne dieses try/catch verliesse ein solcher Wurf send() ungefangen
-  // und verletzte den Vertrag "Fehler sind Werte, keine Wuerfe" der Aufrufer (probeStatus/listModels).
-  let work: Promise<Wire>;
-  try {
-    work = requestUrl({ url, method, headers, body, throw: false })
-      .then((res) => ({ status: res.status, text: res.text, timedOut: false, error: null }))
-      .catch((err: unknown) => toWireError(err));
-  } catch (err) {
-    return toWireError(err);
-  }
-  const raced = await withTimeout(work, timeoutMs, window);
-  return raced.timedOut ? { status: 0, text: "", timedOut: true, error: null } : raced.value;
+  const r = await requestWithTimeout({ url, method, headers, body }, { timeoutMs, timers: window });
+  if (r.ok || r.kind === "http") return { status: r.status, text: r.text, timedOut: false, error: null };
+  if (r.kind === "timeout") return { status: 0, text: "", timedOut: true, error: null };
+  return { status: 0, text: "", timedOut: false, error: r.message };
 }
 
 /** Transport für die Backend-/Capability-Probe (`probeEndpoint`, `fetchCapabilities` aus dem
@@ -101,8 +89,10 @@ export function probeReachable(cfg: EndpointConfig, provider: Provider): Promise
  *  (`ProviderPreset.models`, beim Anlegen nach `ep.models` kopiert), `modelRows()` zeigt sie
  *  auch ohne Live-Discovery an (src/core/model-rows.ts). Vor Welle 14 stand das hier, der
  *  Preset trug aber keine Zeile. */
-export async function listModels(cfg: EndpointConfig, provider: Provider, timeoutMs: number = PROBE_TIMEOUT_MS): Promise<string[]> {
-  if (provider === "apple-shortcuts") return [];
+export async function listModels(cfg: EndpointConfig, provider: Provider, timeoutMs: number = PROBE_TIMEOUT_MS, configured: readonly string[] = []): Promise<string[]> {
+  // Kein Netz: die eingetragenen Modelle sind die Liste (`configuredModelNames`), sonst zeigte die Modellzeile der Plugins dauerhaft
+  // „keine Liste“ (Entscheidung Johannes 2026-12-01). Ein scheiterndes `/v1/models` anderer Anbieter bleibt `[]` und damit ein Hinweis.
+  if (provider === "apple-shortcuts") return [...configured];
   const probe = providerProbe(provider);
   if (!probe) return [];
   const res = await send(target(cfg, provider, probe), timeoutMs, probeHeaders(cfg, provider));
@@ -111,8 +101,8 @@ export async function listModels(cfg: EndpointConfig, provider: Provider, timeou
 }
 
 /** EIN Client je Zeile für den Kit-Listen-Editor (Status-Icon UND Modell-Liste). */
-export function clientFor(cfg: EndpointConfig, provider: Provider): { probe(): Promise<EndpointStatus>; listModels(): Promise<string[]> } {
-  return { probe: () => probeStatus(cfg, provider), listModels: () => listModels(cfg, provider) };
+export function clientFor(cfg: EndpointConfig, provider: Provider, configured: readonly string[] = []): { probe(): Promise<EndpointStatus>; listModels(): Promise<string[]> } {
+  return { probe: () => probeStatus(cfg, provider), listModels: () => listModels(cfg, provider, PROBE_TIMEOUT_MS, configured) };
 }
 
 /** Kontextlänge des Zeilen-Modells (Kit `fetchModelContext`: LM Studio, dann Ollama; wirft nie, `null` =

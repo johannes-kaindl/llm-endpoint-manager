@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { DEFAULT_SETTINGS, labelFromUrl, loadSettings, normalizeEndpointEntry, secretIdOf, toPersisted, withProvider, type ManagedEndpoint } from "../src/core/model";
+import { DEFAULT_SETTINGS, configuredModelNames, labelFromUrl, loadSettings, normalizeEndpointEntry, secretIdOf, toPersisted, withProvider, type ManagedEndpoint } from "../src/core/model";
 import { validateEndpointInput } from "../src/vendor/kit/endpoint_diagnostics";
 
 const mint = (() => { let n = 0; return () => `id-${++n}`; })();
@@ -32,6 +32,11 @@ describe("loadSettings", () => {
     const s = loadSettings({ version: 99, endpoints: [{ url: "http://a" }, { url: "" }, 5] }, mint);
     expect(s.version).toBe(1);
     expect(s.endpoints.map(e => e.url)).toEqual(["http://a"]);
+  });
+  it("behält nur bekannte Felder und die Migrationsmarke nur bei true (validateSettings)", () => {
+    expect(loadSettings({ endpoints: [], migrations: { embeddingOnChatModels: true }, junk: 1 }, mint))
+      .toEqual({ version: 1, endpoints: [], migrations: { embeddingOnChatModels: true } });
+    expect(loadSettings({ endpoints: "x", migrations: { embeddingOnChatModels: "yes" } }, mint)).toEqual({ version: 1, endpoints: [] });
   });
 });
 
@@ -165,5 +170,16 @@ describe("0.0.0.0 als Zieladresse (Welle 34, Messung auf Windows/Linux/Handy ste
   it("die Warnung vor einer Platzhalter-Adresse gilt für 0.0.0.0 und nicht für 127.0.0.1", () => {
     expect(validateEndpointInput("http://0.0.0.0:7860").some((w) => w.rule === "placeholder-ip")).toBe(true);
     expect(validateEndpointInput("http://127.0.0.1:7860").some((w) => w.rule === "placeholder-ip")).toBe(false);
+  });
+});
+
+describe("configuredModelNames (Modell-Liste ohne Abfrage, apple-shortcuts)", () => {
+  it("nimmt die Modellzeilen in Reihenfolge, dann das Standardmodell, ohne Doppel", () => {
+    expect(configuredModelNames({ models: [{ id: "apple-fm" }, { id: "b" }], model: "b" })).toEqual(["apple-fm", "b"]);
+    expect(configuredModelNames({ models: [{ id: "apple-fm" }], model: "x" })).toEqual(["apple-fm", "x"]);
+  });
+  it("ohne Eintrag ist die Liste leer (dann bleibt der Hinweis „keine Liste“)", () => {
+    expect(configuredModelNames({})).toEqual([]);
+    expect(configuredModelNames({ model: "" })).toEqual([]);
   });
 });

@@ -128,6 +128,8 @@ describe("probeStatus/listModels", () => {
     expect(st.reachable).toBe(true);   // obsidian-mock: Platform.isMacOS = true
     expect(rq.mock.calls.length).toBe(0);
     expect(await listModels({ url: "apple-shortcuts://on-device" }, "apple-shortcuts", 100)).toEqual([]);
+    // Die eingetragenen Modelle sind die Liste (Entscheidung 2026-12-01), weiter ohne Netz.
+    expect(await listModels({ url: "apple-shortcuts://on-device" }, "apple-shortcuts", 100, ["apple-fm"])).toEqual(["apple-fm"]);
     expect(rq.mock.calls.length).toBe(0);
   });
   it("a1111/comfy-klartext bei 2xx ist an classifyEndpointStatus['ok'] gebunden, kein freistehendes Literal", async () => {
