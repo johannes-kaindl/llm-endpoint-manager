@@ -54,6 +54,7 @@ greift (Obsidian haelt `main.js` sonst im Speicher).
 | F1 | Hilfe-Zeile ist die erste Zeile, sichtbar, mit „Open documentation“ und Bug-Knopf. |
 | G1 | Preset „Apple Intelligence (on-device)“ → Zeile mit `transport=shortcuts`, Kurzbefehl-Name, kein HTTP-Ziel, Modellzeile `apple-fm` (displayFamily) und Modellblock aus Kit-Daten. |
 | G2 | Filter-Default: `list()` ohne `transports`-Opt-in zeigt den Apple-Shortcuts-Eintrag nicht, `list({transports:["shortcuts"]})` zeigt ihn, `resolve()` bleibt bei `http`; der Opt-in-Eintrag trägt displayFamily `apple-fm`. |
+| G3 | `api.modelList(id)` am Apple-Shortcuts-Eintrag liefert die eingetragene Modellzeile (`["apple-fm"]`, erreichbar) statt einer leeren Liste, ohne Netz; die Kit-Modellzeile der Plugins zeigt ihren Hinweis nur bei leerer Liste (Entscheidung Johannes 2026-12-01). Der tote Endpunkt mit leerer Liste ist M1. Lauf Welle 39 (Zweitinstanz Port 9759): 31 grün, 0 rot; Gegenprobe im Unit-Test (`tests/http.test.ts`, `return []` macht ihn rot). |
 | H1 | Verwaiste Schlüsselbund-Einträge: Zeile mit Zahl und Knopf „Clean up“, Bestätigung, danach Eintrag gelöscht und Zeile weg. |
 | I1 | Preset „Anthropic (Claude API)“ → Zeile mit provider/transport/backend `anthropic`, chat+vision, Hinweis zum Schlüssel sichtbar; die Knopfreihe der Vorlagen bricht um und liegt ganz im Fenster. |
 | I2 | Claude-Endpunkt gegen den Anthropic-Stub: Schlüssel setzen → Status grün, Modelle aus `/v1/models`, der Stub sah `x-api-key` und `anthropic-version`; `list()`/`resolve()` ohne Opt-in zeigen ihn nie, mit Opt-in ja. |

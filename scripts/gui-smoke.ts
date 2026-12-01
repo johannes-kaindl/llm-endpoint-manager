@@ -54,6 +54,7 @@ const PUNKTE = [
   "D3 „Erkennen“ gegen Fake-LM-Studio liefert lmstudio (nur Lesen, kein Modell-Load)",
   "G1 Preset Apple Intelligence (on-device) → Zeile mit transport=shortcuts, Kurzbefehl-Name, KEIN HTTP-Ziel, Modellzeile apple-fm (displayFamily) und Modellblock aus Kit-Daten",
   "G2 Filter-Default: list() ohne transports-Opt-in zeigt apple-shortcuts NICHT, list({transports:[\"shortcuts\"]}) UND resolve() bleibt bei http; der Opt-in-Eintrag traegt displayFamily apple-fm",
+  "G3 api.modelList am Apple-Endpunkt liefert die eingetragene Zeile apple-fm (keine leere Liste, also kein Hinweis „keine Liste“ in der Kit-Modellzeile), ohne Netz",
   "H1 Verwaiste Schlüsselbund-Einträge: Zeile mit Zahl und Knopf „Clean up“, Bestätigung, danach Eintrag gelöscht und Zeile weg",
   "I1 Preset Anthropic (Claude API) → Zeile mit provider/transport/backend anthropic, chat+vision, Hinweis zum Schlüssel sichtbar; die Knopfreihe der Vorlagen bricht um und liegt ganz im Fenster",
   "I2 Claude-Endpunkt gegen den Anthropic-Stub: Schlüssel setzen → Status grün, Modelle aus /v1/models, Stub sah x-api-key und anthropic-version; list()/resolve() ohne Opt-in zeigen ihn nie, mit Opt-in ja",
@@ -621,6 +622,19 @@ async function main(): Promise<void> {
       applePresetOk && appleRowAppeared !== null && appleEp?.transport === "shortcuts" && !appleEp.url.startsWith("http") && typeof appleEp.shortcut?.name === "string" && appleEp.shortcut.name.length > 0
         && JSON.stringify(appleEp.models) === JSON.stringify([{ id: "apple-fm", displayFamily: "apple-fm" }]) && appleBlock !== null,
       `Klick=${applePresetOk}, Zeile=${JSON.stringify(appleEp)}, Block=${appleBlock !== null}`,
+    );
+
+    // G3 — Entscheidung Johannes 2026-12-01: ein Endpunkt ohne abfragbare Liste meldet die eingetragenen Modelle. Die Kit-Modellzeile zeigt
+    // ihren Hinweis bei `models.length === 0`; gemessen wird die Quelle, die sie liest (`modelList`). Der tote Endpunkt mit Hinweis ist M1.
+    const appleList = await cdp.evaluate<{ models: string[]; reachable: boolean } | { error: string } | null>(`
+      const p = app.plugins.plugins[${q(PLUGIN_ID)}];
+      const e = p.settings.endpoints.find((x) => x.provider === "apple-shortcuts");
+      return e ? await p.api.modelList(e.id, { force: true }) : null;
+    `);
+    record(
+      "G3 api.modelList am Apple-Endpunkt liefert die eingetragene Zeile apple-fm (keine leere Liste, also kein Hinweis „keine Liste“ in der Kit-Modellzeile), ohne Netz",
+      appleList !== null && "models" in appleList && JSON.stringify(appleList.models) === JSON.stringify(["apple-fm"]) && appleList.reachable,
+      `modelList=${JSON.stringify(appleList)}`,
     );
 
     // G2 — Filter-Default: ein Konsument ohne transports-Opt-in sieht den Apple-Endpunkt NIE
