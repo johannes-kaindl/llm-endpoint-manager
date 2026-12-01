@@ -1,13 +1,10 @@
 # GUI-Smoke — llm-endpoint-manager
 
-Faehrt die 28 Pruefpunkte (Soll-Liste `PUNKTE` im Treiber) gegen ein LAUFENDES Obsidian (CDP, CORE-TEST-02 b): Schluesselbund
-(A1-A5), API gegen einen im Treiber selbst laufenden Fake-Endpunkt (B1-B3), Restricted-Mode-
-Guard einer frischen Zweitinstanz (C1) und Aufräumprüfung (C2), Modellblock und Familie (D1-D3), Zusatzzeile (E1), Hilfe-Zeile (F1), Apple Intelligence (G1-G2), verwaiste Schlüssel (H1), Claude-API (I1-I3), Fokus und Scrollposition beim Neuzeichnen (J1-J2), Hinweis zu `embedding` an einem Chat-Modell (K1-K5). Treiber: `scripts/gui-smoke.ts`.
+Faehrt die 28 Pruefpunkte (Soll-Liste `PUNKTE` im Treiber) gegen ein LAUFENDES Obsidian (CDP, CORE-TEST-02 b): Schluesselbund (A1-A5), API gegen einen im Treiber selbst laufenden Fake-Endpunkt (B1-B3), Restricted-Mode- Guard einer frischen Zweitinstanz (C1) und Aufräumprüfung (C2), Modellblock und Familie (D1-D3), Zusatzzeile (E1), Hilfe-Zeile (F1), Apple Intelligence (G1-G2), verwaiste Schlüssel (H1), Claude-API (I1-I3), Fokus und Scrollposition beim Neuzeichnen (J1-J2), Hinweis zu `embedding` an einem Chat-Modell (K1-K5). Treiber: `scripts/gui-smoke.ts`.
 
 ## Voraussetzung
 
-`STAGING_VAULTS_DIR` gesetzt (Dach-`AGENTS.md` § Staging-Vaults), CDP-Lock-Skript verfuegbar
-(`~/.claude/hooks/obsidian-cdp-lock.py`).
+`STAGING_VAULTS_DIR` gesetzt (Dach-`AGENTS.md` § Staging-Vaults), CDP-Lock-Skript verfuegbar (`~/.claude/hooks/obsidian-cdp-lock.py`).
 
 ## Lauf — Zweitinstanz (eigenes Profil, eigener Port)
 
@@ -24,14 +21,7 @@ npm run smoke:gui -- --port 9395
 python3 ~/.claude/hooks/obsidian-cdp-lock.py release
 ```
 
-Ein frisches Profil startet im Restricted Mode und fragt nach dem Vertrauen in den Vault;
-`bereiteInstanzVor` (zentrale Brücke) bestätigt den Dialog und schaltet den Modus frei, bevor
-irgendetwas gemessen wird, C1 trägt ihren Hinweis im Detail. `--port` ist Pflicht. Die Bilanz
-zählt in vier Zuständen (grün · rot · übersprungen · nichts gemessen), Nenner ist die Soll-Liste;
-ein Abbruch endet mit Exit 2. Je Messlauf ein frischer Prozess, der erste Lauf nach der
-Profilanlage ist ein Aufwärmlauf. Bei jedem Lauf wird das Plugin vorher per
-`disablePlugin`/`enablePlugin` neu geladen, damit ein frisch deploytes Bundle auch wirklich
-greift (Obsidian haelt `main.js` sonst im Speicher).
+Ein frisches Profil startet im Restricted Mode und fragt nach dem Vertrauen in den Vault; `bereiteInstanzVor` (zentrale Brücke) bestätigt den Dialog und schaltet den Modus frei, bevor irgendetwas gemessen wird, C1 trägt ihren Hinweis im Detail. `--port` ist Pflicht. Die Bilanz zählt in vier Zuständen (grün · rot · übersprungen · nichts gemessen), Nenner ist die Soll-Liste; ein Abbruch endet mit Exit 2. Je Messlauf ein frischer Prozess, der erste Lauf nach der Profilanlage ist ein Aufwärmlauf. Bei jedem Lauf wird das Plugin vorher per `disablePlugin`/`enablePlugin` neu geladen, damit ein frisch deploytes Bundle auch wirklich greift (Obsidian haelt `main.js` sonst im Speicher).
 
 ## Die Pruefpunkte
 
@@ -67,38 +57,23 @@ greift (Obsidian haelt `main.js` sonst im Speicher).
 | K4 | Mit der Marke `migrations.embeddingOnChatModels` in den Einstellungen bleibt ein bewusst an einem Chat-Modell gesetztes `embedding` nach dem Neuladen des Plugins stehen (die Bereinigung läuft einmal je Bestand). |
 | K5 | Ohne Marke und ohne stummen Server nimmt das Plugin beim Neuladen `embedding` vom Chat-Modell (LM Studio sagt `llm`), das Embedding-Modell behält es, danach steht die Marke. |
 
-Jeder Punkt zählt in der CORE-TEST-19-Bilanz (grün/rot/übersprungen). 0 übersprungene sind
-Pflicht für ein vollständiges Ergebnis.
+Jeder Punkt zählt in der CORE-TEST-19-Bilanz (grün/rot/übersprungen). 0 übersprungene sind Pflicht für ein vollständiges Ergebnis.
 
 ### Warum B3 zwei Server-Neustarts braucht
 
-`api.resolve()` benutzt die `ReachabilityCache` aus `src/core/reachability.ts` — ein einmal
-gecachtes Ergebnis (positiv wie negativ) gilt für `REACHABILITY_TTL_MS` (30 s), unabhängig
-davon, ob der Server inzwischen wieder erreichbar ist. `api.models()` hängt dagegen an einem
-komplett getrennten Cache (`model-list-cache` in `src/core/api.ts`) und probt bei `force:true`
-immer live. Der Treiber nutzt das bewusst aus, um beide Cache-Schichten getrennt zu zeigen:
+`api.resolve()` benutzt die `ReachabilityCache` aus `src/core/reachability.ts` — ein einmal gecachtes Ergebnis (positiv wie negativ) gilt für `REACHABILITY_TTL_MS` (30 s), unabhängig davon, ob der Server inzwischen wieder erreichbar ist. `api.models()` hängt dagegen an einem komplett getrennten Cache (`model-list-cache` in `src/core/api.ts`) und probt bei `force:true` immer live. Der Treiber nutzt das bewusst aus, um beide Cache-Schichten getrennt zu zeigen:
 
-1. Fake-Server stoppen, Cache-Eintrag der URL explizit invalidieren (`handle.invalidateUrl` —
-   genau das, was jede Endpunkt-Mutation in der Settings-UI ohnehin auslöst) → `resolve("chat")`
-   probt frisch gegen den toten Server → `no-endpoint`.
-2. Denselben Port wieder öffnen, **ohne** den Cache erneut zu invalidieren → `resolve("chat")`
-   liest weiter den (jetzt veralteten) negativen Cache-Eintrag → immer noch `no-endpoint`,
-   obwohl der Server längst wieder antwortet.
-3. `api.models(id, {force:true})` gegen denselben, jetzt laufenden Server → liefert die
-   Modell-Liste, weil dieser Aufruf den Reachability-Cache nie befragt.
+1. Fake-Server stoppen, Cache-Eintrag der URL explizit invalidieren (`handle.invalidateUrl` — genau das, was jede Endpunkt-Mutation in der Settings-UI ohnehin auslöst) → `resolve("chat")` probt frisch gegen den toten Server → `no-endpoint`.
+2. Denselben Port wieder öffnen, **ohne** den Cache erneut zu invalidieren → `resolve("chat")` liest weiter den (jetzt veralteten) negativen Cache-Eintrag → immer noch `no-endpoint`, obwohl der Server längst wieder antwortet.
+3. `api.models(id, {force:true})` gegen denselben, jetzt laufenden Server → liefert die Modell-Liste, weil dieser Aufruf den Reachability-Cache nie befragt.
 
 ## Gegenprobe (Pflicht, Step 2 im Task-Brief)
 
-Beleg, dass B3 wirklich die TTL/Cache-Semantik misst und nicht zufällig grün ist: `REACHABILITY_TTL_MS`
-in `src/core/reachability.ts` testweise auf `0` gesetzt (Cache-Einträge laufen sofort ab),
-gebaut, ins Staging-Vault deployt, Lauf wiederholt — danach zurückgesetzt und erneut grün
-verifiziert. Beide Läufe gegen dieselbe Zweitinstanz (Port 9395), Plugin vor jedem Lauf per
-`disablePlugin`/`enablePlugin` neu geladen.
+Beleg, dass B3 wirklich die TTL/Cache-Semantik misst und nicht zufällig grün ist: `REACHABILITY_TTL_MS` in `src/core/reachability.ts` testweise auf `0` gesetzt (Cache-Einträge laufen sofort ab), gebaut, ins Staging-Vault deployt, Lauf wiederholt — danach zurückgesetzt und erneut grün verifiziert. Beide Läufe gegen dieselbe Zweitinstanz (Port 9395), Plugin vor jedem Lauf per `disablePlugin`/`enablePlugin` neu geladen.
 
 **Lage 1 — TTL = 30 000 ms (Normalzustand):** 9/9 grün, 0 übersprungen (Stand der Gegenprobe: damals 9 Punkte; die Soll-Liste hat heute 28).
 
-**Lage 2 — TTL = 0 ms (Gegenprobe):** genau B3 kippt auf rot — alle anderen 8 Punkte bleiben
-grün. Detail des roten B3:
+**Lage 2 — TTL = 0 ms (Gegenprobe):** genau B3 kippt auf rot — alle anderen 8 Punkte bleiben grün. Detail des roten B3:
 
 ```
 stop→{"error":"no-endpoint"}
@@ -106,24 +81,12 @@ restart-in-TTL→{"id":"…","label":"gui-smoke fake","config":{"url":"http://12
 models(force)→["smoke-model"]
 ```
 
-Mit TTL 0 läuft jeder Cache-Eintrag sofort ab — der zweite `resolve("chat")`-Aufruf (Schritt 2
-oben, Server wieder erreichbar, Cache absichtlich NICHT invalidiert) probt deshalb frisch statt
-den veralteten negativen Eintrag zu lesen, findet den wieder laufenden Server und liefert ein
-erfolgreiches Ergebnis statt `no-endpoint`. Der Punkt erwartet aber bewusst weiterhin
-`no-endpoint` an dieser Stelle (das ist die zu prüfende Cache-Eigenschaft) — mit TTL 0 stimmt
-diese Erwartung nicht mehr, B3 wird rot. Das belegt: B3 misst tatsächlich das TTL-Verhalten des
-Reachability-Caches, nicht irgendein Zufallsergebnis.
+Mit TTL 0 läuft jeder Cache-Eintrag sofort ab — der zweite `resolve("chat")`-Aufruf (Schritt 2 oben, Server wieder erreichbar, Cache absichtlich NICHT invalidiert) probt deshalb frisch statt den veralteten negativen Eintrag zu lesen, findet den wieder laufenden Server und liefert ein erfolgreiches Ergebnis statt `no-endpoint`. Der Punkt erwartet aber bewusst weiterhin `no-endpoint` an dieser Stelle (das ist die zu prüfende Cache-Eigenschaft) — mit TTL 0 stimmt diese Erwartung nicht mehr, B3 wird rot. Das belegt: B3 misst tatsächlich das TTL-Verhalten des Reachability-Caches, nicht irgendein Zufallsergebnis.
 
 Zurückgesetzt auf `30_000`, neu gebaut, deployt, erneut 9/9 grün bestätigt (dritter Lauf, damaliger Umfang).
 
 ## Bekannte Randbedingungen
 
-- Settings können ab Obsidian 1.13 ein eigenes Fenster ohne `window.app` sein oder (davor) ein
-  Modal im Hauptfenster — der Treiber unterscheidet über `settingsStelle()`
-  (Modal-vs-eigenes-Fenster-Muster aus `anysource-sideloader/scripts/gui-smoke.ts`).
-- Icon-Knöpfe (Token ändern/entfernen, Endpunkt entfernen) werden über ihr `aria-label`
-  getroffen, nicht über ihre Position in der Zeile — der Modell-Refresh-Knopf lädt asynchron
-  nach und verschiebt sonst die Reihenfolge der `.clickable-icon`-Elemente.
-- `data.json` wird nur geprüft, wenn `STAGING_VAULTS_DIR` gesetzt ist (A3); ohne die Variable
-  bleibt der Punkt trotzdem messbar (Schlüsselbund + UI-Text), nur die Datei-Halbmessung entfällt
-  mit Begründung im Detailtext.
+- Settings können ab Obsidian 1.13 ein eigenes Fenster ohne `window.app` sein oder (davor) ein Modal im Hauptfenster — der Treiber unterscheidet über `settingsStelle()` (Modal-vs-eigenes-Fenster-Muster aus `anysource-sideloader/scripts/gui-smoke.ts`).
+- Icon-Knöpfe (Token ändern/entfernen, Endpunkt entfernen) werden über ihr `aria-label` getroffen, nicht über ihre Position in der Zeile — der Modell-Refresh-Knopf lädt asynchron nach und verschiebt sonst die Reihenfolge der `.clickable-icon`-Elemente.
+- `data.json` wird nur geprüft, wenn `STAGING_VAULTS_DIR` gesetzt ist (A3); ohne die Variable bleibt der Punkt trotzdem messbar (Schlüsselbund + UI-Text), nur die Datei-Halbmessung entfällt mit Begründung im Detailtext.
