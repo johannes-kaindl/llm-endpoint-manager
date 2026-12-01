@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.11.0] — 2026-12-01
+
 ### Changed
 
 - Apple Intelligence (Shortcuts) endpoints now report the models entered on the endpoint (by default `apple-fm`) as their model list. Before, the list was always empty, so the model row of other plugins kept showing the hint that the endpoint gives no model list. An endpoint whose `/v1/models` fails still reports an empty list.
