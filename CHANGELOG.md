@@ -1,10 +1,12 @@
 # Changelog
 
-All notable changes to this project are documented here. The format follows
-[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
-[Semantic Versioning](https://semver.org/spec/v2.0.0.html) (without a `v` prefix).
+All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (without a `v` prefix).
 
 ## [Unreleased]
+
+### Changed
+
+- Kit pins move to obsidian-kit 0.115.0 and code-kit 0.96.0 (no visible change).
 
 ## [0.10.0] — 2026-11-14
 

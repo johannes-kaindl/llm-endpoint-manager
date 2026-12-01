@@ -1,26 +1,111 @@
 {
-  "sources": { "obsidian-kit": { "ref": "0.102.0" }, "code-kit": { "ref": "0.82.0" } },
+  "sources": {
+    "obsidian-kit": {
+      "ref": "0.115.0"
+    },
+    "code-kit": {
+      "ref": "0.96.0"
+    }
+  },
   "targets": [
     {
-      "dir": "src/vendor/kit", "source": "obsidian-kit", "from": "src/pure", "modules": ["endpoint-source", "endpoint-secret-hook"],
-      "rewrite": [["../vendor/code-kit/pure/", "./"], ["../vendor/code-kit/web/", "./"]]
+      "dir": "src/vendor/kit",
+      "source": "obsidian-kit",
+      "from": "src/pure",
+      "modules": [
+        "endpoint-source",
+        "endpoint-secret-hook"
+      ],
+      "rewrite": [
+        [
+          "../vendor/code-kit/pure/",
+          "./"
+        ],
+        [
+          "../vendor/code-kit/web/",
+          "./"
+        ]
+      ]
     },
     {
-      "dir": "src/vendor/kit", "source": "code-kit", "from": "src/ts/pure",
-      "modules": ["anthropic-wire", "endpoint", "endpoint_config", "endpoint_diagnostics", "model-choice", "model-list-cache", "timeout", "i18n", "settings", "reasoning", "capabilities", "sampling-profiles", "think-splitter", "secrets", "model-context"]
+      "dir": "src/vendor/kit",
+      "source": "code-kit",
+      "from": "src/ts/pure",
+      "modules": [
+        "anthropic-wire",
+        "endpoint",
+        "endpoint_config",
+        "endpoint_diagnostics",
+        "model-choice",
+        "model-list-cache",
+        "timeout",
+        "i18n",
+        "settings",
+        "reasoning",
+        "capabilities",
+        "sampling-profiles",
+        "think-splitter",
+        "secrets",
+        "model-context",
+        "is-record"
+      ]
     },
     {
-      "dir": "src/vendor/kit-obsidian", "source": "obsidian-kit", "from": "src/obsidian",
-      "modules": ["confirm", "settings_walker", "setting-body-host", "folder-suggest", "help-setting", "shortcuts-bridge", "clock"]
+      "dir": "src/vendor/kit-obsidian",
+      "source": "obsidian-kit",
+      "from": "src/obsidian",
+      "modules": [
+        "confirm",
+        "settings_walker",
+        "setting-body-host",
+        "folder-suggest",
+        "help-setting",
+        "shortcuts-bridge",
+        "clock"
+      ]
     },
     {
-      "dir": "src/vendor/kit-obsidian", "source": "obsidian-kit", "from": "src/obsidian", "modules": ["secrets"],
-      "rewrite": [["../vendor/code-kit/pure/", "../kit/"]]
+      "dir": "src/vendor/kit-obsidian",
+      "source": "obsidian-kit",
+      "from": "src/obsidian",
+      "modules": [
+        "secrets"
+      ],
+      "rewrite": [
+        [
+          "../vendor/code-kit/pure/",
+          "../kit/"
+        ]
+      ]
     },
     {
-      "dir": "src/vendor/kit-obsidian", "source": "obsidian-kit", "from": "src/obsidian", "modules": ["endpoint-list", "model-picker", "endpoint-secrets", "endpoint-status-text"],
-      "rewrite": [["../vendor/code-kit/pure/", "../kit/"], ["../pure/", "../kit/"]]
+      "dir": "src/vendor/kit-obsidian",
+      "source": "obsidian-kit",
+      "from": "src/obsidian",
+      "modules": [
+        "endpoint-list",
+        "model-picker",
+        "endpoint-secrets",
+        "endpoint-status-text"
+      ],
+      "rewrite": [
+        [
+          "../vendor/code-kit/pure/",
+          "../kit/"
+        ],
+        [
+          "../pure/",
+          "../kit/"
+        ]
+      ]
     },
-    { "dir": "tests/vendor/kit", "source": "obsidian-kit", "from": "src/testing", "modules": ["obsidian-mock"] }
+    {
+      "dir": "tests/vendor/kit",
+      "source": "obsidian-kit",
+      "from": "src/testing",
+      "modules": [
+        "obsidian-mock"
+      ]
+    }
   ]
 }

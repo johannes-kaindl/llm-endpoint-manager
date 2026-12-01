@@ -1,4 +1,4 @@
-// vendored from code-kit@0.82.0, src/ts/pure/i18n.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.96.0, src/ts/pure/i18n.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // i18n-Engine (EN/DE) — pure (kein obsidian-/DOM-Import, PROF-OBS-03/04).
 // Implementiert PROF-OBS-07 (_docs/docs/obsidian-i18n.md). Die Strings sind plugin-eigen
 // und werden via defineStrings() injiziert; die Sprach-Detektion lebt in der obsidian-Schicht
@@ -21,12 +21,70 @@ export function getLang(): Lang { return currentLang; }
  *  EN ist kanonisch und universeller Fallback. */
 export function defineStrings(dicts: Record<Lang, Dict>): void { strings = dicts; }
 
+/** Values for named placeholders: `t("key", { name: "Ada", count: 3 })` fills `{name}` and `{count}`. */
+export type I18nVars = Readonly<Record<string, string | number>>;
+
+const NAMED = /\{([A-Za-z_][A-Za-z0-9_]*)\}/g;
+const hasOwn = (o: object, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k);
+
 /** Übersetzt key in der aktuellen Sprache; Fallback currentLang → en → key. {0},{1}… aus args.
- *  @example t("view.cardHead", 3, 7, "foo") // "Image 3/7 · foo" (bei passendem Dict) */
-export function t(key: string, ...args: (string | number)[]): string {
-  const raw = strings[currentLang][key] ?? strings.en[key] ?? key;
+ *  @example t("view.cardHead", 3, 7, "foo") // "Image 3/7 · foo" (bei passendem Dict)
+ *
+ *  Named placeholders (Welle 38, order K11 of the plugin line; model: kuro-gamification `src/i18n/index.ts`, 45 texts with names):
+ *  `t(key, vars)` with ONE object fills `{name}`, where a name is `[A-Za-z_][A-Za-z0-9_]*`. Rules:
+ *  - a name that is not an OWN key of `vars` stays as `{name}`, as a missing `{0}` does; `{constructor}`, `{__proto__}` and the
+ *    other prototype members are never values;
+ *  - a number is written with `String()`; a name used twice is filled twice;
+ *  - ONE pass over the text: a value that itself holds `{x}` is not filled again (kuro's `split`/`join` per name did that);
+ *  - with an object, `{0}` stays; with positions, `{name}` stays. An object together with positions in one call is a type error
+ *    (the overloads); at run time a leading object wins and the rest is ignored.
+ *  A call with positions behaves character for character as before (tested against the old function). */
+export function t(key: string, vars: I18nVars): string;
+export function t(key: string, ...args: (string | number)[]): string;
+export function t(key: string, ...args: (string | number | I18nVars)[]): string {
+  return fill(lookup(key) ?? key, args);
+}
+
+/** The text of `key`: current language, then English; `undefined` when neither dictionary has it as an OWN key. Before Welle 39 the lookup read
+ *  through the prototype, so `t("toString")` found `Object.prototype.toString` and threw `raw.replace is not a function`; now such a key is
+ *  missing like any other. One function for `t` and `tOr`, so both agree on what "missing" means. */
+function lookup(key: string): string | undefined {
+  const cur = strings[currentLang];
+  const own = hasOwn(cur, key) ? cur[key] : undefined;
+  if (own !== undefined) return own;
+  return hasOwn(strings.en, key) ? strings.en[key] : undefined;
+}
+
+function fill(raw: string, args: (string | number | I18nVars)[]): string {
+  const first = args[0];
+  if (typeof first === "object" && first !== null) {
+    return raw.replace(NAMED, (m, name: string) => {
+      if (!hasOwn(first, name)) return m;
+      const v: string | number | undefined = first[name];
+      return v === undefined ? m : typeof v === "number" ? String(v) : v;
+    });
+  }
+  // positional: the overloads allow no object here; the body is the one of 0.91.1, unchanged
+  const positional = args as (string | number)[];
   return raw.replace(/\{(\d+)\}/g, (_m, i) => {
-    const v = args[Number(i)];
+    const v = positional[Number(i)];
     return v === undefined ? `{${i}}` : String(v);
   });
+}
+
+/** `t` with a fallback text for a key that is missing: `tOr(key, fallback, ...args)` and `tOr(key, fallback, vars)`, the same overloads as `t`.
+ *  - **Missing** means what it means for `t`: neither the current language nor English has `key` as an own key (`t` would return the key itself).
+ *    Then the result is `fallback`, **verbatim**: it is not filled with `args` or `vars`. The carriers pass an English text that is already
+ *    formatted (mailstone's plan summary holds a file name, which may contain `{0}`), and filling it again would change it.
+ *  - Present: exactly `t(key, ...args)`, placeholders by the rules of `t` (positional or named, one pass).
+ *  - A present key whose text is EMPTY is present: the result is `""`, not the fallback.
+ *  Origin (Welle 39, ck39b, order K18): `trOrFallback` in calendar-notes `src/obsidian/command-i18n.ts:19` and mailstone
+ *  `src/obsidian/command-i18n.ts:8`, both `const tr = t(key, ...args); return tr === key ? fallback : tr`. Difference, on purpose: they tested
+ *  the RESULT against the key, so a text equal to its key (or one that becomes equal after filling) also gave the fallback; this asks the
+ *  dictionary, as `t` does for its own fallback chain. */
+export function tOr(key: string, fallback: string, vars: I18nVars): string;
+export function tOr(key: string, fallback: string, ...args: (string | number)[]): string;
+export function tOr(key: string, fallback: string, ...args: (string | number | I18nVars)[]): string {
+  const raw = lookup(key);
+  return raw === undefined ? fallback : fill(raw, args);
 }
