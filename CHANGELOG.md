@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.12.0] — 2026-12-02
+
 ### Changed
 
 - The plugin now needs **Obsidian 1.15.1** or newer (the current public version). Older versions keep the last release they can run. The keychain notice and the documentation no longer name the old version 1.11.4.
