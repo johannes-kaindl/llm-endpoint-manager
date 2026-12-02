@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { renderSettingDefinitions } from "../src/vendor/kit-obsidian/settings_walker";
 import { requestUrl } from "obsidian";
 import { makeFakeApp, Modal, Setting, TextComponent, ToggleComponent, DropdownComponent, ButtonComponent, ExtraButtonComponent } from "./vendor/kit/obsidian-mock";
 import LlmEndpointManagerPlugin from "../src/main";
@@ -24,13 +25,26 @@ afterAll(() => {
 interface FakeEl { children: FakeEl[]; __setting?: Setting; textContent: string; querySelectorAll(s: string): FakeEl[] }
 
 async function tab(data: unknown, app = makeFakeApp()): Promise<{ tab: LlmEndpointManagerSettingTab; el: FakeEl; plugin: LlmEndpointManagerPlugin }> {
-  const p = new LlmEndpointManagerPlugin(app, { id: "llm-endpoint-manager", name: "x", version: "0", minAppVersion: "1.11.4", description: "", author: "", authorUrl: "", isDesktopOnly: false, dir: "" });
+  const p = new LlmEndpointManagerPlugin(app, { id: "llm-endpoint-manager", name: "x", version: "0", minAppVersion: "1.15.1", description: "", author: "", authorUrl: "", isDesktopOnly: false, dir: "" });
   (p as unknown as { loadData: () => Promise<unknown> }).loadData = () => Promise.resolve(data);
   (p as unknown as { saveData: () => Promise<void> }).saveData = () => Promise.resolve();
   await p.onload();
-  const t = new LlmEndpointManagerSettingTab(app, p);
-  t.display();
+  const t = gezeichnet(app, p);
   return { tab: t, el: t.containerEl as unknown as FakeEl, plugin: p };
+}
+/** Ein Tab, wie ihn Obsidian zeigt: aus `getSettingDefinitions()` gezeichnet (hier mit dem Kit-Walker ins Fake-DOM), und `update()` leert und
+ *  zeichnet neu, wie der Host es tut (der Mock liest die Definitionen nur ein). */
+function gezeichnet(app: ReturnType<typeof makeFakeApp>, p: LlmEndpointManagerPlugin): LlmEndpointManagerSettingTab {
+  const t = new LlmEndpointManagerSettingTab(app, p);
+  let abbau: () => void = () => {};
+  const zeichnen = (): void => {
+    abbau();
+    t.containerEl.empty();
+    abbau = renderSettingDefinitions(t.containerEl, t.getSettingDefinitions(), p as never, app as never);
+  };
+  t.update = zeichnen;
+  zeichnen();
+  return t;
 }
 const settingsIn = (el: FakeEl): Setting[] => el.querySelectorAll(".setting-item").map(e => e.__setting).filter((s): s is Setting => !!s);
 
@@ -158,7 +172,7 @@ describe("LlmEndpointManagerSettingTab", () => {
   it("zeigt ohne Schlüsselbund den Hinweis und keinen Konsumenten-Eintrag", async () => {
     const app = makeFakeApp(); delete app.secretStorage;
     const { el } = await tab({}, app);
-    expect(el.textContent).toContain("1.11.4");
+    expect(el.textContent).toContain("Tokens need the Obsidian keychain, and it is not available here.");
     expect(el.textContent).toContain("No plugin has asked");   // pickLang(null) faellt auf en, da der Mock keine getLanguage liefert
   });
   it("Schlüsselbund-Gruppe: verwaiste Einträge werden gezählt und erst nach Bestätigung per Knopf gelöscht", async () => {
@@ -202,12 +216,12 @@ describe("LlmEndpointManagerSettingTab", () => {
     rq.mockClear();
     const app = makeFakeApp();
     const data = { endpoints: [{ id: "e1", url: "https://h/api", provider: "openai", capabilities: ["chat"], secretId: "sid1" }] };
-    const p = new LlmEndpointManagerPlugin(app, { id: "llm-endpoint-manager", name: "x", version: "0", minAppVersion: "1.11.4", description: "", author: "", authorUrl: "", isDesktopOnly: false, dir: "" });
+    const p = new LlmEndpointManagerPlugin(app, { id: "llm-endpoint-manager", name: "x", version: "0", minAppVersion: "1.15.1", description: "", author: "", authorUrl: "", isDesktopOnly: false, dir: "" });
     (p as unknown as { loadData: () => Promise<unknown> }).loadData = () => Promise.resolve(data);
     (p as unknown as { saveData: () => Promise<void> }).saveData = () => Promise.resolve();
     await p.onload();
     p.secrets.set("sid1", "tok-123");
-    new LlmEndpointManagerSettingTab(app, p).display();
+    gezeichnet(app, p);
     await new Promise((r) => setTimeout(r, 20));
     const calls = rq.mock.calls.map((c) => c[0] as { url: string; headers?: Record<string, string> }).filter((a) => a.url.startsWith("https://h/api"));
     expect(calls.length).toBeGreaterThan(0);
@@ -217,12 +231,12 @@ describe("LlmEndpointManagerSettingTab", () => {
     const rq = requestUrl as unknown as { mockClear(): void; mock: { calls: unknown[][] } };
     const app = makeFakeApp();
     const data = { endpoints: [{ id: "e1", url: "https://h/api", provider: "openai", capabilities: ["chat"], secretId: "sid1" }] };
-    const p = new LlmEndpointManagerPlugin(app, { id: "llm-endpoint-manager", name: "x", version: "0", minAppVersion: "1.11.4", description: "", author: "", authorUrl: "", isDesktopOnly: false, dir: "" });
+    const p = new LlmEndpointManagerPlugin(app, { id: "llm-endpoint-manager", name: "x", version: "0", minAppVersion: "1.15.1", description: "", author: "", authorUrl: "", isDesktopOnly: false, dir: "" });
     (p as unknown as { loadData: () => Promise<unknown> }).loadData = () => Promise.resolve(data);
     (p as unknown as { saveData: () => Promise<void> }).saveData = () => Promise.resolve();
     await p.onload();
     p.secrets.set("sid1", "tok-123");
-    const el = (() => { const t = new LlmEndpointManagerSettingTab(app, p); t.display(); return t.containerEl as unknown as FakeEl; })();
+    const el = gezeichnet(app, p).containerEl as unknown as FakeEl;
     await new Promise((r) => setTimeout(r, 20));
     rq.mockClear();
     const btn = settingsIn(el).flatMap((s) => s.components).find((c): c is ButtonComponent => c instanceof ButtonComponent && c.textValue.length > 0 && !!c.clickCB && c.textValue !== "Check connection" && /detect|erkennen/i.test(c.textValue))!;
@@ -366,6 +380,13 @@ describe("Entfernen und Nachziehen im Endpunkt-Tab", () => {
     await plugin.api.importEndpoints([{ url: "http://d" }], "chat");
     expect(renders).toBe(nachImport);
   });
+  it("nach dem Import eines Nachbarn steht die neue Zeile in der Liste (Neuzeichnen über update())", async () => {
+    const { el, plugin } = await tab({ endpoints: [{ id: "e1", label: "A", url: "http://a", capabilities: ["chat"] }] });
+    const zeilen = (): number => el.querySelectorAll(".okit-ep-row").length;
+    const vorher = zeilen();
+    await plugin.api.importEndpoints([{ url: "http://c" }], "chat");
+    expect(zeilen()).toBe(vorher + 1);
+  });
 });
 
 
@@ -378,10 +399,10 @@ describe("Neuzeichnen behält die Stelle des Nutzers", () => {
   }
   /** Fuehrt das Neuzeichnen aus, laesst den Neuaufbau den Rollbalken auf 0 setzen (wie ein leerer Container) und liefert die Felder, die danach Fokus bekamen. */
   function neuzeichnen(t: LlmEndpointManagerSettingTab, scroller: { scrollTop: number }): string[] {
-    const w = t as unknown as { renderImperative(): void; refreshUi(): void; containerEl: FakeEl };
-    const original = w.renderImperative.bind(w);
+    const w = t as unknown as { update(): void; refreshUi(): void; containerEl: FakeEl };
+    const original = w.update.bind(w);
     const focused: string[] = [];
-    w.renderImperative = () => {
+    w.update = () => {
       scroller.scrollTop = 0;
       original();
       const rows = w.containerEl.querySelectorAll(".okit-ep-row");
@@ -441,10 +462,10 @@ describe("Neuzeichnen behält die Stelle des Nutzers", () => {
     expect(neuzeichnen(t, scroller)).toEqual([`1:${(nachUrl as unknown as { getAttribute(k: string): string }).getAttribute("aria-label")}`]);
   });
 
-  it("beobachtet die Felder auch, wenn Obsidian den Tab selbst aus den Definitionen zeichnet (kein display())", async () => {
+  it("beobachtet die Felder schon ab dem ersten Zeichnen aus den Definitionen (Render-Haken, kein display())", async () => {
     const app = makeFakeApp();
     const { plugin } = await tab(zwei, app);
-    const t = new LlmEndpointManagerSettingTab(app, plugin);   // frisch, display() nie gerufen
+    const t = new LlmEndpointManagerSettingTab(app, plugin);   // frisch, noch nicht gezeichnet
     const el = t.containerEl as unknown as FakeEl;
     (t as unknown as { renderEndpoints(s: Setting): void }).renderEndpoints(new Setting(t.containerEl));   // der Render-Haken der Definition
     const token = feldAn(el, 1, "API token for http://b");
@@ -470,9 +491,9 @@ describe("Neuzeichnen behält die Stelle des Nutzers", () => {
     const ext = el as unknown as { ownerDocument: unknown; contains: (x: unknown) => boolean };
     ext.ownerDocument = { body: {}, activeElement: aktiv };
     ext.contains = (x) => x === aktiv;
-    const w = t as unknown as { renderImperative(): void; refreshUi(): void };
-    const original = w.renderImperative.bind(w);
-    w.renderImperative = () => { geblurt.push("neu"); original(); };
+    const w = t as unknown as { update(): void; refreshUi(): void };
+    const original = w.update.bind(w);
+    w.update = () => { geblurt.push("neu"); original(); };
     w.refreshUi();
     expect(geblurt).toEqual(["aktiv", "neu"]);
     expect(scroller.scrollTop).toBe(300);

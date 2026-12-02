@@ -87,6 +87,6 @@ Zurückgesetzt auf `30_000`, neu gebaut, deployt, erneut 9/9 grün bestätigt (d
 
 ## Bekannte Randbedingungen
 
-- Settings können ab Obsidian 1.13 ein eigenes Fenster ohne `window.app` sein oder (davor) ein Modal im Hauptfenster — der Treiber unterscheidet über `settingsStelle()` (Modal-vs-eigenes-Fenster-Muster aus `anysource-sideloader/scripts/gui-smoke.ts`).
+- Die Einstellungen sind ein eigenes Fenster ohne `window.app` oder ein Modal im Hauptfenster — der Treiber unterscheidet über `settingsStelle()` (Modal-vs-eigenes-Fenster-Muster aus `anysource-sideloader/scripts/gui-smoke.ts`).
 - Icon-Knöpfe (Token ändern/entfernen, Endpunkt entfernen) werden über ihr `aria-label` getroffen, nicht über ihre Position in der Zeile — der Modell-Refresh-Knopf lädt asynchron nach und verschiebt sonst die Reihenfolge der `.clickable-icon`-Elemente.
 - `data.json` wird nur geprüft, wenn `STAGING_VAULTS_DIR` gesetzt ist (A3); ohne die Variable bleibt der Punkt trotzdem messbar (Schlüsselbund + UI-Text), nur die Datei-Halbmessung entfällt mit Begründung im Detailtext.

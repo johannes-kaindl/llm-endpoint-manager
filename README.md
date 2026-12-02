@@ -4,7 +4,7 @@
 
 **One place for your LLM endpoints: URLs, models, capabilities and API tokens in the Obsidian keychain — shared with other plugins through a small API.**
 
-[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE) [![Docs: CC BY-SA 4.0](https://img.shields.io/badge/docs-CC%20BY--SA%204.0-lightgrey.svg)](LICENSE-DOCS) [![Release](https://img.shields.io/github/v/release/johannes-kaindl/llm-endpoint-manager?label=release)](https://github.com/johannes-kaindl/llm-endpoint-manager/releases) ![Platform](https://img.shields.io/badge/platform-Obsidian%201.11.4%2B%20%C2%B7%20desktop%20%26%20mobile-7c3aed)
+[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE) [![Docs: CC BY-SA 4.0](https://img.shields.io/badge/docs-CC%20BY--SA%204.0-lightgrey.svg)](LICENSE-DOCS) [![Release](https://img.shields.io/github/v/release/johannes-kaindl/llm-endpoint-manager?label=release)](https://github.com/johannes-kaindl/llm-endpoint-manager/releases) ![Platform](https://img.shields.io/badge/platform-Obsidian%201.15.1%2B%20%C2%B7%20desktop%20%26%20mobile-7c3aed)
 
 If several plugins in your vault talk to language models, each one normally asks you for the same server address and the same API token. LLM Endpoint Manager is the one place where you enter them once. Tokens are never written to `data.json` — they live exclusively in Obsidian's keychain — and other plugins reach the endpoint list through a small API. It owns endpoints, tokens, model lists and reachability checks; it knows nothing about prompts, roles or requests, which stays with the plugins that consume the API.
 
@@ -13,7 +13,7 @@ If several plugins in your vault talk to language models, each one normally asks
 ## Features
 
 - **One endpoint list for all plugins** — URL, protocol (OpenAI-compatible, Ollama, Automatic1111, ComfyUI), capabilities (`chat`, `embedding`, `vision`, `image`), default model and an on/off switch per endpoint. The order is the priority: a plugin gets the first enabled, reachable endpoint that can do what it asked for.
-- **Tokens in the keychain, never in your notes** — the token field writes straight into Obsidian's keychain (Obsidian 1.11.4+). Without a working keychain the field is locked and says so; endpoints without a token keep working.
+- **Tokens in the keychain, never in your notes** — the token field writes straight into Obsidian's keychain. Without a working keychain the field is locked and says so; endpoints without a token keep working.
 - **Live reachability** — every row shows a status indicator and, on hover, the reason (connection refused, host not found, timeout, "answers, but not like a model API", token rejected). "Check connections" re-tests all rows. A reachable row with a model also shows the model's context length ("Context: loaded N · max M tokens") when the server reports it (for the Claude endpoint: "Context: max N tokens", read from the model list of the Anthropic API).
 - **Model table** — per endpoint, every model the server reports plus the ones you already configured. Set a model's **family** (a suggestion is offered from the model name) and mark it as **another spelling of** a second model id, so plugins send the id you prefer.
 - **Backend detection** — "Detect" recognizes LM Studio, Ollama, Open WebUI or a plain OpenAI-compatible server with read-only requests; it never loads a model.
@@ -28,7 +28,7 @@ If several plugins in your vault talk to language models, each one normally asks
 
 ## Requirements
 
-- **Obsidian 1.11.4+** (desktop and mobile). The keychain needs this version; older versions cannot store tokens.
+- **Obsidian 1.15.1+** (desktop and mobile).
 - **A model server you can reach** — for example [LM Studio](https://lmstudio.ai) or [Ollama](https://ollama.com) on your own machine, or a hosted OpenAI-compatible API if you add its token. New to local LLMs? The **[local LLM setup guide](https://jkaindl.de/uplink/llm-setup/)** covers server setup, the endpoint address including the `/v1` question, and access from a phone.
 - **At least one plugin that uses the API.** The manager works on its own, but it only stores and checks endpoints — it does nothing else until another plugin asks it for one.
 

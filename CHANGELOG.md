@@ -4,6 +4,12 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Changed
+
+- The plugin now needs **Obsidian 1.15.1** or newer (the current public version). Older versions keep the last release they can run. The keychain notice and the documentation no longer name the old version 1.11.4.
+- The settings tab is drawn only from the declarative setting definitions; the old drawing path for versions before 1.13 is gone. What you see is unchanged.
+- Kit pins move to obsidian-kit 0.116.0 and code-kit 0.97.0.
+
 ## [0.11.0] — 2026-12-01
 
 ### Changed

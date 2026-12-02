@@ -1,6 +1,7 @@
-// vendored from code-kit@0.96.0, src/ts/pure/capabilities.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.97.0, src/ts/pure/capabilities.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { ThinkingSupport } from "./reasoning";
 import { familyFromName, type BackendId } from "./sampling-profiles";
+import { isRecord } from "./is-record";
 
 export type Confidence = "no" | "likely" | "confirmed";
 export interface ThinkingState { support: ThinkingSupport; confidence: Confidence }
@@ -82,8 +83,6 @@ export function parseOllamaShow(json: unknown): Capabilities | null {
     thinking: canThink ? { support: "hybrid", confidence: "confirmed" } : { support: "none", confidence: "no" },
   };
 }
-
-const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
 
 /** The entry of `model` in a model list. `list` names the array (`data` for LM Studio's `/api/v0/models` and the OpenAI-style
  *  `/v1/models`, `models` for the native `/api/v1/models`), `name` the field that holds the model's name (`id`, or `key`). */

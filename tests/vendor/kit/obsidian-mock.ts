@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.115.0, src/testing/obsidian-mock.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.116.0, src/testing/obsidian-mock.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Self-contained Obsidian test double for obsidian-kit.
 // - Zero external imports (NOT from "obsidian", NOT from "vitest").
 // - Consumed via vitest `resolve.alias` as a drop-in for `import ... from "obsidian"`,
@@ -464,8 +464,15 @@ export class Plugin {
   registerMarkdownCodeBlockProcessor(lang: string, handler: any): any { this.postprocessors[lang] = handler; return handler; }
   registerMarkdownPostProcessor(handler: any): any { return handler; }
   registerEvent(_evt: any): void {}
+  /** Abmelde-Rückrufe des Plugins (`Component.register`); ein Test ruft sie auf, um das Entladen nachzustellen. */
+  registered: Array<() => unknown> = [];
+  register(cb: () => unknown): void { this.registered.push(cb); }
   registerDomEvent(..._args: any[]): void {}
   registerInterval(id: number): number { return id; }
+  // Weitere Methoden der Basisklasse `Component` (im echten Obsidian erbt `Plugin` sie; `class Component` steht weiter unten, daher hier nachgetragen, ohne Wirkung wie dort). `register` und `registered` stehen darüber.
+  addChild<T>(child: T): T { return child; }
+  load(): void {}
+  unload(): void {}
   __protocolHandlers: Record<string, (params: Record<string, string>) => void> = {};
   registerObsidianProtocolHandler(action: string, handler: (params: Record<string, string>) => any): void {
     this.__protocolHandlers[action] = handler;
@@ -477,6 +484,12 @@ export class PluginSettingTab {
   plugin: any;
   containerEl: any = makeFakeEl();
   constructor(app?: any, plugin?: any) { this.app = app; this.plugin = plugin; }
+  /** Wie an Obsidian 1.15.1 gemessen (Pilot `settings-ohne-display`): `update()` liest `getSettingDefinitions()` neu nach `settingItems`; bei nichtleerer Liste ruft der Host `display()` nie.
+   *  Gezeichnet wird im Mock nichts: ein Test, der die Seite sehen will, zeichnet die Definitionen selbst (etwa mit `renderSettingDefinitions` ins Fake-DOM). */
+  settingItems: any[] = [];
+  update(): void { const defs = (this as any).getSettingDefinitions?.(); this.settingItems = Array.isArray(defs) ? defs : []; }
+  refreshDomState(): void {}
+  /** Nur die Signatur des echten Typs (deprecated seit 1.13); der Host ruft sie bei Definitionen nicht. */
   display(): void {}
   hide(): void {}
 }

@@ -1,4 +1,4 @@
-// vendored from code-kit@0.96.0, src/ts/pure/sampling-profiles.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.97.0, src/ts/pure/sampling-profiles.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Request profiles for local and hosted LLM backends: which sampling values, which
  *  reasoning_effort and which minimum token budget a plugin sends, per model family × mode,
  *  and which of those fields a backend actually honours.
@@ -15,6 +15,7 @@
 
 import { reasoningHappened } from "./reasoning";
 import { stripThinkBlocks } from "./think-splitter";
+import { isRecord } from "./is-record";
 
 export const FAMILY_IDS = ["qwen3.8", "qwen3.6", "gemma4", "gpt-oss", "claude"] as const;
 export type FamilyId = (typeof FAMILY_IDS)[number];
@@ -713,7 +714,6 @@ export function validateOverride(field: FieldId, raw: unknown, backend?: string)
   return raw;
 }
 
-const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const isMode = (k: string): k is ModeId => (MODE_IDS as readonly string[]).includes(k);
 const isFamilyKey = (k: string): k is FamilyKey => k === "unknown" || (FAMILY_IDS as readonly string[]).includes(k);
 const isField = (k: string): k is FieldId => (FIELD_ORDER as readonly string[]).includes(k);
@@ -721,7 +721,7 @@ const isLevel = (v: unknown): v is ThinkingLevel => typeof v === "string" && (TH
 
 function levelMap(raw: unknown, path: string, dropped: string[]): Partial<Record<ModeId, ThinkingLevel>> {
   const out: Partial<Record<ModeId, ThinkingLevel>> = {};
-  if (!isObj(raw)) return out;
+  if (!isRecord(raw)) return out;
   for (const [k, v] of Object.entries(raw)) {
     if (isMode(k) && isLevel(v)) out[k] = v; else dropped.push(`${path}.${k}`);
   }
@@ -733,13 +733,13 @@ function levelMap(raw: unknown, path: string, dropped: string[]): Partial<Record
 export function sanitizeRequestSettings(raw: unknown): { settings: RequestSettings; dropped: string[] } {
   const dropped: string[] = [];
   // Frische Objekte, nie DEFAULT_REQUEST_SETTINGS selbst: der Aufrufer mutiert das Ergebnis.
-  if (!isObj(raw)) return { settings: { overrides: {}, thinking: {}, lastOnLevel: {}, levelPickerInChat: false }, dropped };
+  if (!isRecord(raw)) return { settings: { overrides: {}, thinking: {}, lastOnLevel: {}, levelPickerInChat: false }, dropped };
   const overrides: RequestSettings["overrides"] = {};
-  if (isObj(raw.overrides)) {
+  if (isRecord(raw.overrides)) {
     for (const [mode, byFam] of Object.entries(raw.overrides)) {
-      if (!isMode(mode) || !isObj(byFam)) { dropped.push(`overrides.${mode}`); continue; }
+      if (!isMode(mode) || !isRecord(byFam)) { dropped.push(`overrides.${mode}`); continue; }
       for (const [fam, fields] of Object.entries(byFam)) {
-        if (!isFamilyKey(fam) || !isObj(fields)) { dropped.push(`overrides.${mode}.${fam}`); continue; }
+        if (!isFamilyKey(fam) || !isRecord(fields)) { dropped.push(`overrides.${mode}.${fam}`); continue; }
         const kept: Partial<Record<FieldId, number | string>> = {};
         for (const [field, value] of Object.entries(fields)) {
           const ok = isField(field) ? validateOverride(field, value) : null;
@@ -789,7 +789,7 @@ export function foldLegacyThinking(request: RequestSettings, mode: ModeId, suppr
  *  `raw` is the data as stored — anything that is not an object counts as empty, and a migration gets
  *  an object, never `null`. The result is a fresh block every time (the caller mutates it). */
 export function loadRequestSettings(raw: unknown, migrations: readonly LegacyRequestMigration[] = []): RequestLoadResult {
-  const data = isObj(raw) ? raw : {};
+  const data = isRecord(raw) ? raw : {};
   const { settings: request, dropped } = sanitizeRequestSettings(data.request);
   for (const migrate of migrations) migrate(data, request);
   return { request, dropped };

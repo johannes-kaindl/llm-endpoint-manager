@@ -4,7 +4,7 @@
 
 **Ein Ort für deine LLM-Endpunkte: URLs, Modelle, Fähigkeiten und API-Tokens im Obsidian-Schlüsselbund — über eine kleine API mit anderen Plugins geteilt.**
 
-[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE) [![Docs: CC BY-SA 4.0](https://img.shields.io/badge/docs-CC%20BY--SA%204.0-lightgrey.svg)](LICENSE-DOCS) [![Release](https://img.shields.io/github/v/release/johannes-kaindl/llm-endpoint-manager?label=release)](https://github.com/johannes-kaindl/llm-endpoint-manager/releases) ![Platform](https://img.shields.io/badge/platform-Obsidian%201.11.4%2B%20%C2%B7%20Desktop%20%26%20Mobil-7c3aed)
+[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE) [![Docs: CC BY-SA 4.0](https://img.shields.io/badge/docs-CC%20BY--SA%204.0-lightgrey.svg)](LICENSE-DOCS) [![Release](https://img.shields.io/github/v/release/johannes-kaindl/llm-endpoint-manager?label=release)](https://github.com/johannes-kaindl/llm-endpoint-manager/releases) ![Platform](https://img.shields.io/badge/platform-Obsidian%201.15.1%2B%20%C2%B7%20Desktop%20%26%20Mobil-7c3aed)
 
 Sprechen mehrere Plugins in deinem Vault mit Sprachmodellen, fragt normalerweise jedes nach derselben Serveradresse und demselben API-Token. LLM Endpoint Manager ist der eine Ort, an dem du beides nur einmal einträgst. Tokens landen nie in der `data.json` — sie liegen ausschließlich im Obsidian-Schlüsselbund —, und andere Plugins erreichen die Endpunkt-Liste über eine kleine API. Er besitzt Endpunkte, Tokens, Modell-Listen und Erreichbarkeits-Prüfungen; von Prompts, Rollen oder Anfragen weiß er nichts, das bleibt bei den Plugins, die die API nutzen.
 
@@ -13,7 +13,7 @@ Sprechen mehrere Plugins in deinem Vault mit Sprachmodellen, fragt normalerweise
 ## Features
 
 - **Eine Endpunkt-Liste für alle Plugins** — URL, Protokoll (OpenAI-kompatibel, Ollama, Automatic1111, ComfyUI), Fähigkeiten (`chat`, `embedding`, `vision`, `image`), Standardmodell und ein Schalter je Endpunkt. Die Reihenfolge ist die Priorität: ein Plugin bekommt den ersten aktiven, erreichbaren Endpunkt, der kann, was es braucht.
-- **Tokens im Schlüsselbund, nie in deinen Notizen** — das Token-Feld schreibt direkt in den Obsidian-Schlüsselbund (Obsidian 1.11.4+). Ohne funktionierenden Schlüsselbund ist das Feld gesperrt und sagt warum; Endpunkte ohne Token funktionieren weiter.
+- **Tokens im Schlüsselbund, nie in deinen Notizen** — das Token-Feld schreibt direkt in den Obsidian-Schlüsselbund. Ohne funktionierenden Schlüsselbund ist das Feld gesperrt und sagt warum; Endpunkte ohne Token funktionieren weiter.
 - **Erreichbarkeit live** — jede Zeile zeigt einen Status-Indikator und beim Darüberfahren den Grund (Verbindung abgelehnt, Host nicht gefunden, Zeitüberschreitung, „antwortet, aber nicht wie eine Modell-API", Token abgelehnt). „Verbindungen prüfen“ testet alle Zeilen neu. Eine erreichbare Zeile mit Modell zeigt außerdem die Kontextlänge des Modells („Kontext: geladen N · max M Token“), wenn der Server sie nennt (beim Claude-Endpunkt: „Kontext: max N Token“, gelesen aus der Modellliste der Anthropic-API).
 - **Modelltabelle** — je Endpunkt jedes Modell, das der Server meldet, plus die bereits konfigurierten. Setze die **Familie** eines Modells (aus dem Namen wird ein Vorschlag gemacht) und markiere es als **andere Schreibweise** einer zweiten Modell-ID, damit Plugins die ID senden, die du willst.
 - **Backend-Erkennung** — „Erkennen“ erkennt LM Studio, Ollama, Open WebUI oder einen schlichten OpenAI-kompatiblen Server mit rein lesenden Anfragen; es lädt nie ein Modell.
@@ -28,7 +28,7 @@ Sprechen mehrere Plugins in deinem Vault mit Sprachmodellen, fragt normalerweise
 
 ## Voraussetzungen
 
-- **Obsidian 1.11.4+** (Desktop und Mobile). Der Schlüsselbund braucht diese Version; ältere können keine Tokens speichern.
+- **Obsidian 1.15.1+** (Desktop und Mobile).
 - **Ein erreichbarer Modell-Server** — etwa [LM Studio](https://lmstudio.ai) oder [Ollama](https://ollama.com) auf deinem Rechner, oder eine gehostete OpenAI-kompatible API, wenn du ihr Token einträgst. Neu bei lokalen LLMs? Der **[Setup-Guide für lokale LLMs](https://jkaindl.de/uplink/llm-setup/)** deckt Server-Setup, die Endpunkt-Adresse samt `/v1`-Frage und den Zugriff vom Handy ab.
 - **Mindestens ein Plugin, das die API nutzt.** Der Manager läuft für sich, speichert und prüft aber nur Endpunkte — mehr tut er nicht, bis ein anderes Plugin einen anfragt.
 

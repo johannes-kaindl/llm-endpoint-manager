@@ -1,4 +1,4 @@
-// vendored from code-kit@0.96.0, src/ts/pure/redact.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.97.0, src/ts/pure/redact.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // uebernommen aus ghostline/src/core/context.ts (redactText) und settings-assistant/src/core/secrets.ts (redactFields), 2026-10-09; vault-crews/src/core/redact.ts und llm-lab/src/core/redact_secrets.ts + redact_pii.ts (redactKeys, redactKeysInValue, createPiiRedactor), 2026-10-10
 import { escapeRegExp } from "./regexp-escape";
 /** Redaction of secrets, in two entry points (plus a reversible session for text): over free
@@ -8,7 +8,8 @@ import { escapeRegExp } from "./regexp-escape";
  *    addresses) in a string and counts the places it replaced, so a preview can say "N places
  *    redacted". Origin: ghostline's `redact`.
  *  - `redactFields` walks a JSON value and replaces every value under a secret-looking NAME with
- *    {@link REDACTED}, reporting the dotted paths. Origin: settings-assistant's `redact`.
+ *    {@link REDACTED}, reporting the dotted paths. Origin: settings-assistant's `redact`. With `{ text: SECRET_REDACT_RULES }` it also reads every
+ *    string leaf with the text rules (a key in a field with an innocent name); origin of that walk: settings-assistant `src/core/redact-values.ts`.
  *  - `createRedactionSession` is the reversible variant of `redactText`: numbered placeholders go
  *    out, the originals are put back into the model's answer (see {@link RedactionSession}).
  *
@@ -438,11 +439,31 @@ export function isSecretPath(root: Json | null, path: readonly string[]): boolea
   return false;
 }
 
+/** Options of {@link redactFields}. */
+export interface RedactFieldsOptions {
+  /** Text rules applied to EVERY string leaf that the name rule did not already blank (a key in a field with an innocent name: a description,
+   *  a note, a template; `key_sk-proj-…`, `my_AKIA…`, `x_Bearer …`). Pass {@link SECRET_REDACT_RULES} for the secret patterns of the kit; absent = names only
+   *  (the old behaviour). The rules are the caller's: a `user-regex` rule over foreign text is the caller's cost to bound, each leaf is scanned once. */
+  text?: RedactRules;
+}
+
 /** Copy of `value` with every secret value replaced by {@link REDACTED}; `redacted` lists the
- *  dotted paths replaced. The input is not mutated. */
-export function redactFields(value: Json): { value: Json; redacted: string[] } {
+ *  dotted paths replaced. The input is not mutated.
+ *
+ *  With `opts.text` the string leaves are scanned as well (Welle 40, order of settings-assistant `redact-values.ts`, which carried this walk locally):
+ *  a leaf with at least one hit is rewritten by {@link redactText} and its path is reported. `redacted` lists the NAME hits first, then the TEXT hits,
+ *  each in walk order. A path appears once: a leaf blanked by name is {@link REDACTED}, no text rule reads it again. A top-level string reports the path `""`. */
+export function redactFields(value: Json, opts: RedactFieldsOptions = {}): { value: Json; redacted: string[] } {
   const redacted: string[] = [];
+  const textHits: string[] = [];
+  const rules = opts.text;
   const walk = (v: Json, path: string[]): Json => {
+    if (typeof v === "string") {
+      if (!rules) return v;
+      const r = redactText(v, rules);
+      if (r.count > 0) textHits.push(path.join("."));
+      return r.text;
+    }
     if (Array.isArray(v)) return v.map((x, i) => walk(x, [...path, String(i)]));
     if (!isJsonObject(v)) return v;
     const out: { [k: string]: Json } = {};
@@ -453,5 +474,6 @@ export function redactFields(value: Json): { value: Json; redacted: string[] } {
     }
     return out;
   };
-  return { value: walk(value, []), redacted };
+  const result = walk(value, []);
+  return { value: result, redacted: [...redacted, ...textHits] };
 }

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.115.0, src/obsidian/plugin-language.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.116.0, src/obsidian/plugin-language.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** plugin-language — die Obsidian-Sprache lesen und das i18n aus code-kit in einem Aufruf anwerfen (Welle 38, Divergenz-Lauf).
  *
  *  Vertrag:

@@ -2,7 +2,7 @@ import { App, Notice, PluginSettingTab, Setting, type ButtonComponent, type Sett
 import type LlmEndpointManagerPlugin from "../main";
 import { getLang, t } from "../vendor/kit/i18n";
 import { confirmAction } from "../vendor/kit-obsidian/confirm";
-import { renderSettingDefinitions, settingBodyHost, refreshSettingsTab } from "../vendor/kit-obsidian/settings_walker";
+import { settingBodyHost } from "../vendor/kit-obsidian/settings_walker";
 import { githubHelpUrls, helpSettingDefinition, type HelpSettingOptions } from "../vendor/kit-obsidian/help-setting";
 import { buildEndpointList, type EndpointListStrings, type EndpointSecretHook } from "../vendor/kit-obsidian/endpoint-list";
 import { createModelListCache, type ModelListCache } from "../vendor/kit/model-list-cache";
@@ -62,7 +62,6 @@ export class LlmEndpointManagerSettingTab extends PluginSettingTab {
   /** Kontextlänge je (URL, Modell): die Zeile zeichnet sich bei jeder Änderung neu, ohne Zwischenspeicher
    *  ginge jedes Mal eine Anfrage an den Server. „Modelle neu laden" leert den Eintrag der URL. */
   private contextCache = new Map<string, Promise<ModelContext | null>>();
-  private cleanupPrevious: () => void = () => {};
   /** Probe-Ergebnisse der Zeilen im aktuellen Render (normalisierte URL → erreichbar) und die laufenden
    *  Proben. Daraus bestimmt `active()` die Zeile, die `resolve("chat")` gerade bekäme. */
   private ownSaves = 0;
@@ -95,13 +94,9 @@ export class LlmEndpointManagerSettingTab extends PluginSettingTab {
         { name: t("set.groupConsumers"), desc: t("set.consumersDesc"), render: (s) => { this.renderConsumers(s); } },
       ] },
     ];
-    // Der Cast ist bewusst: `SettingDefinition` aus obsidian.d.ts kennt kein `render`, der Walker des Kits
-    // (`renderSettingDefinitions`) liest es aber, und `helpSettingDefinition` liefert dasselbe Format.
+    // Der Cast ist bewusst: `SettingDefinition` aus obsidian.d.ts kennt kein `render`, Obsidian liest es aber (ebenso der Walker des Kits in den Tests),
+    // und `helpSettingDefinition` liefert dasselbe Format.
     return defs as unknown as SettingDefinitionItem[];
-  }
-
-  display(): void {
-    this.renderImperative();
   }
 
   hide(): void {
@@ -109,16 +104,6 @@ export class LlmEndpointManagerSettingTab extends PluginSettingTab {
     this.contextCache.clear();
     this.embeddingKinds.clear();
     this.modelLists.clear();   // Kit-Vertrag: sonst bleibt „nicht erreichbar" für die Sitzung stehen
-  }
-
-  /* Eigene Methode statt `this.display()` direkt aufzurufen: `display()` ist auf
-   * `PluginSettingTab` seit 1.13 als veraltet markiert (Ersatz `getSettingDefinitions()`), und
-   * `no-deprecated` meldet jeden Aufruf — auch den der eigenen Override. Der volle Rebuild
-   * lebt deshalb hier, `display()` bleibt der schlichte Fallback-Einstiegspunkt. */
-  private renderImperative(): void {
-    this.cleanupPrevious();
-    this.containerEl.empty();
-    this.cleanupPrevious = renderSettingDefinitions(this.containerEl, this.getSettingDefinitions(), this.plugin as never, this.app);
   }
 
   /** Merkt sich das Feld einer Endpunkt-Zeile, in das der Nutzer als Nächstes will. Am Container, nicht an den Zeilen: die werden neu gebaut.
@@ -200,7 +185,7 @@ export class LlmEndpointManagerSettingTab extends PluginSettingTab {
   private refreshUi(): void {
     const keep = this.keepView();
     this.releaseFocus();
-    refreshSettingsTab(this, () => { this.renderImperative(); });
+    this.update();
     this.restoreView(keep);
   }
 
@@ -315,8 +300,8 @@ export class LlmEndpointManagerSettingTab extends PluginSettingTab {
   private renderEndpoints(setting: Setting): void {
     this.rowReach.clear(); this.rowProbes.clear();
     this.watchChanges();
-    // Ab Obsidian 1.13 zeichnet Obsidian den Tab selbst aus `getSettingDefinitions()`; `display()` läuft dort nicht. Diese Methode läuft in
-    // beiden Wegen, ihr Container überlebt jedes Neuzeichnen.
+    // Obsidian zeichnet den Tab selbst aus `getSettingDefinitions()` (`update()` liest sie neu); Code, der bei jedem Zeichnen laufen muss, gehört
+    // deshalb in diesen Render-Haken. Der Container des Tabs überlebt jedes Neuzeichnen.
     this.watchFocus();
     const listHost = settingBodyHost(setting);
     buildEndpointList<ManagedEndpoint>({

@@ -1,4 +1,4 @@
-// vendored from code-kit@0.96.0, src/ts/pure/anthropic-wire.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.97.0, src/ts/pure/anthropic-wire.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Origin: obsidian-kit `src/pure/anthropic-wire.ts` (0.71.0; the Claude transport exists since 0.62.0); moved to code-kit in Welle 28 with the
  *  logic unchanged — only these comments were translated.
  *
@@ -31,15 +31,13 @@
  *  introduce (progress notes, Opus 5.5) — and puts them back in the same place when sending. If the entry is missing (the plugin restarted
  *  in the middle of the round), the round goes out without a thinking block. */
 
+import { isRecord } from "./is-record";
+
 export const ANTHROPIC_VERSION = "2023-06-01";
 /** Upper bounds when neither the caller nor the model list names a `max_tokens`: a stream (timeouts are no issue there) and a full
  *  response (stays under the HTTP deadlines). Taken as `min` with the model limit from `/v1/models`. */
 export const ANTHROPIC_DEFAULT_MAX_TOKENS_STREAM = 64_000;
 export const ANTHROPIC_DEFAULT_MAX_TOKENS = 16_000;
-
-function isRecord(v: unknown): v is Record<string, unknown> {
-  return typeof v === "object" && v !== null && !Array.isArray(v);
-}
 
 // ── Model capabilities ───────────────────────────────────────────────────────────────────────────
 

@@ -64,9 +64,9 @@ See [Set up the Apple shortcut](apple-shortcut.md) for the full setup. These are
 
 ## Tokens and the keychain
 
-### "Tokens need the Obsidian keychain (Obsidian 1.11.4 or newer, desktop and mobile). Endpoints without a token still work." / "Keychain not available — tokens cannot be stored."
+### "Tokens need the Obsidian keychain, and it is not available here. Endpoints without a token still work." / "Keychain not available — tokens cannot be stored."
 
-**Cause:** your Obsidian has no working keychain — it is older than 1.11.4 or the system keychain is unavailable. **What to do:** update Obsidian. Until then use endpoints that need no token. The plugin never falls back to storing a token in a file.
+**Cause:** your Obsidian has no working keychain — the system keychain is unavailable. **What to do:** check that the system keychain is set up and unlocked, then reload Obsidian. Until then use endpoints that need no token. The plugin never falls back to storing a token in a file.
 
 ### "The keychain did not store the token. Nothing was saved."
 

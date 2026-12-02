@@ -10,7 +10,7 @@ vi.mock("../src/obsidian/http", async (orig) => ({
 }));
 
 function plugin(data: unknown, app = makeFakeApp()): LlmEndpointManagerPlugin {
-  const p = new LlmEndpointManagerPlugin(app, { id: "llm-endpoint-manager", name: "x", version: "0", minAppVersion: "1.11.4", description: "", author: "", authorUrl: "", isDesktopOnly: false, dir: "" });
+  const p = new LlmEndpointManagerPlugin(app, { id: "llm-endpoint-manager", name: "x", version: "0", minAppVersion: "1.15.1", description: "", author: "", authorUrl: "", isDesktopOnly: false, dir: "" });
   (p as unknown as { loadData: () => Promise<unknown> }).loadData = () => Promise.resolve(data);
   const saved: unknown[] = [];
   (p as unknown as { saveData: (d: unknown) => Promise<void> }).saveData = (d) => { saved.push(d); return Promise.resolve(); };

@@ -36,7 +36,7 @@ Look at the row's lines **Protocol** and **Capabilities**. Switch on what the se
 
 If the server needs an API token, paste it into the field **API token (optional)** on the row. The value goes into Obsidian's keychain — never into your notes or the plugin's `data.json` — and the row then reads **token saved**, with the actions **Change token** and **Remove token**.
 
-If the field is locked and says **Keychain not available — tokens cannot be stored.**, your Obsidian version has no working keychain (it needs 1.11.4 or newer). Endpoints without a token keep working.
+If the field is locked and says **Keychain not available — tokens cannot be stored.**, your Obsidian has no working keychain (the system keychain is unavailable). Endpoints without a token keep working.
 
 ## 6. Look at the models
 

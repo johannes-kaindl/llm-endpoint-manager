@@ -1,11 +1,14 @@
-// vendored from obsidian-kit@0.115.0, src/obsidian/settings_walker.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.116.0, src/obsidian/settings_walker.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // obsidian-kit/src/obsidian/settings_walker.ts
 //
-// Der gemeinsame Fallback-Walker fuer zweigleisige deklarative Settings-Tabs
-// (Obsidian >=1.13 fragt getSettingDefinitions() selbst ab; darunter ruft der
-// Host display(), das DIESELBE Struktur mit der klassischen Setting-API
-// nachzeichnet). Gehoben aus 9 unabhaengigen Kopien, REGISTRY „Zweigleisige
-// deklarative Settings — eine-Wahrheit-Walker".
+// Der Walker, der eine `SettingDefinitionItem[]`-Struktur mit der klassischen Setting-API zeichnet, und die Helfer zum Neuzeichnen eines Einstellungs-Tabs.
+// Gehoben aus 9 unabhaengigen Kopien, REGISTRY „Zweigleisige deklarative Settings — eine-Wahrheit-Walker".
+//
+// ## Was beim Floor 1.15.1 gilt (Welle 40, kw40f-2)
+//
+// Ein Einstellungs-Tab traegt `getSettingDefinitions()` und **kein** `display()` (Lint `obsidianmd/settings-tab/no-deprecated-display`; gemessen: der Host ruft `display()` bei nichtleerer Liste nie, Pilot `settings-ohne-display`).
+// Neuzeichnen: `refreshSettingsTab(tab)` (also `tab.update()`); Struktur beim erneuten Zeigen neu lesen: `installUpdateOnShow(tab)`. `renderSettingDefinitions` ruft nach diesem Umbau **niemand mehr in `src/obsidian` und `src/apps`**;
+// er bleibt fuer Gastgeber, die kein Einstellungs-Tab sind (ein Modal, ein Panel), fuer Konsumenten mit aelterem Floor und als Zeichner im Test. `installTabRefreshOnOpen` ist fuer Floor 1.15.1 durch `installUpdateOnShow` abgeloest.
 //
 // ## Zahlenfeld (`control.type === "number"`): nativ und Fallback gemessen (Welle 36, k9c; Obsidian 1.15.1, `pilot/settings-zahl.ts`, echte Eingabe)
 //
@@ -50,15 +53,47 @@ function parseNumberInput(raw: string, min?: number, max?: number): number | und
 // `settingBodyHost` liegt seit 0.89.0 in setting-body-host.ts (Welle 34, Paket 6); der Re-Export haelt bestehende Importe und Vendorings dicht.
 export { settingBodyHost } from "./setting-body-host";
 
-/** Erkennt die native 1.13-update()-API (partielles Re-Render der deklarativen
- *  Registrierung); faellt sonst auf den uebergebenen vollen Rebuild zurueck. */
+/** Zeichnet einen Einstellungs-Tab nach einer Datenaenderung neu. Beim Floor 1.15.1 gibt es `update()` immer, `fullRebuild` braucht niemand mehr zu geben; der Parameter bleibt fuer Aufrufer mit aelterem Floor
+ *  (Signatur vertraeglich, `update()` gewinnt weiter). **Gemessen an Obsidian 1.15.1 (Pilot `settings-ohne-display`, 2026-12-02), Tab mit `getSettingDefinitions()` und ohne `display()`:** `update()` liest die
+ *  Definitionen neu und zeichnet (Werte, `visible`, Zeilenzahl); verworfene Zeilen mit `render`-Hatch rufen ihren zurueckgegebenen Abbau (auch beim Tabwechsel und beim Schliessen), eigenes Mitfuehren
+ *  (`cleanupPrevious`) entfaellt; Scrollstand und Fokus bleiben, deklarative Felder behalten ihren Knoten samt ungespeichertem Text, **Felder in Hatch-Zeilen werden neu gebaut und verlieren ungespeicherten Text**
+ *  (erst bei `blur`/`change` speichern, dann `update()`). Fuer Aenderungen, die nur `visible`/`disabled` betreffen, genuegt `tab.refreshDomState()`. */
 export function refreshSettingsTab(
   tab: PluginSettingTab & { update?: () => void },
-  fullRebuild: () => void,
+  fullRebuild?: () => void,
 ): void {
   const self = tab as unknown as { update?: () => void };
   if (typeof self.update === "function") self.update();
-  else fullRebuild();
+  else fullRebuild?.();
+}
+
+/** Liest bei jedem Sichtbarwerden des Tabs die Definitionen neu und laesst den Host zeichnen (Floor 1.15.1, ohne `display()` und ohne Walker). Gebraucht nur, wenn sich die **Struktur** der Seite durch
+ *  Zustand ausserhalb des Tabs aendert (etwa ein nachinstalliertes Nachbar-Plugin) und niemand `update()` ruft: gemessen an 1.15.1 (Pilot `settings-ohne-display`) laufen beim erneuten Zeigen nur die
+ *  `render`-Hatches und `visible` neu, die Definitionsliste ist die alte. Loest `installTabRefreshOnOpen` mit einem Walker-Rebuild ab. Im Konstruktor installieren; der zurueckgegebene Abbau gehoert in
+ *  `onunload` des Plugins, nicht in `hide()`. Ein Tab ohne `renderTab`/`update` bleibt unberuehrt. */
+export function installUpdateOnShow(
+  tab: PluginSettingTab & { renderTab?: () => void; update?: () => void },
+): () => void {
+  const self = tab as unknown as { renderTab?: () => void; update?: () => void };
+  const original = self.renderTab;
+  if (typeof original !== "function" || typeof self.update !== "function") return () => {};
+
+  let updating = false;
+  const wrapper = (): void => {
+    if (updating) return; // update() ruft selbst renderTab(): gezeichnet wird einmal, nach dem Neulesen
+    updating = true;
+    try {
+      self.update?.();
+    } finally {
+      updating = false;
+    }
+    original.call(tab);
+  };
+  self.renderTab = wrapper;
+
+  return (): void => {
+    if (self.renderTab === wrapper) self.renderTab = original;
+  };
 }
 
 /** Haengt einen Refresh-Hook in `renderTab()`, der bei jedem Sichtbarwerden des Tabs neu

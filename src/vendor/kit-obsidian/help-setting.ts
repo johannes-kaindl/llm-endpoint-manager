@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.115.0, src/obsidian/help-setting.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.116.0, src/obsidian/help-setting.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { Setting } from "obsidian";
 import type { SettingDefinitionRender } from "obsidian";
 
@@ -58,9 +58,8 @@ function applyHelpButtons(setting: Setting, opts: HelpSettingOptions): Setting {
     );
 }
 
-/** Für Tabs mit `display()`: die Zeile als erste Setting des Tabs. Tabs mit
- *  `getSettingDefinitions()` (ab Obsidian 1.13 ruft der Host `display()` nie auf) nehmen
- *  stattdessen `helpSettingDefinition` als erstes Element. */
+/** Für Orte ohne deklarative Definitionen (Modal, Panel, alter Floor): die Zeile als erste Setting. Ein Einstellungs-Tab (Floor 1.15.1, ohne `display()`)
+ *  nimmt `helpSettingDefinition` als erstes Element von `getSettingDefinitions()`. */
 export function buildHelpSetting(containerEl: HTMLElement, opts: HelpSettingOptions): Setting {
   return applyHelpButtons(new Setting(containerEl).setName(opts.texts.name).setDesc(opts.texts.desc), opts);
 }
@@ -114,7 +113,7 @@ export function helpSettingDefinitionFor(o: HelpSettingForOptions): SettingDefin
   return helpSettingDefinition(helpSettingOptionsFor(o));
 }
 
-/** `buildHelpSetting` aus Repo und Sprache, für Tabs mit `display()`. */
+/** `buildHelpSetting` aus Repo und Sprache, für Orte ohne deklarative Definitionen (ein Einstellungs-Tab nimmt `helpSettingDefinitionFor`). */
 export function buildHelpSettingFor(containerEl: HTMLElement, o: HelpSettingForOptions): Setting {
   return buildHelpSetting(containerEl, helpSettingOptionsFor(o));
 }
