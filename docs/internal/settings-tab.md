@@ -1,6 +1,6 @@
 # Einstellungs-Tab: Neuzeichnen, Fokus, Abos
 
-Herausgezogen aus `AGENTS.md` (CORE-AGENT-15); Lesen, bevor du `src/obsidian/settings-tab.ts` oder die Vorlagen-Knopfreihe anfasst.
+Herausgezogen aus `AGENTS.md` (CORE-AGENT-15); Lesen, bevor du `src/vendor/kit-app/llm-endpoint-manager/obsidian/settings-tab.ts` (Quelle: `obsidian-kit` `src/apps/llm-endpoint-manager/`) oder die Vorlagen-Knopfreihe anfasst.
 
 - **Die Knopfreihe der Vorlagen bricht um** (`.lem-presets` in `styles.css`, die Klasse setzt `renderEndpoints` auf die letzte Zeile, die der Kit-Editor anlegt): mit sechs Knöpfen war der letzte im 1000-px-Fenster abgeschnitten. Der Smoke-Punkt I1 prüft `flex-wrap` und dass alle Knöpfe im Fenster liegen.
 

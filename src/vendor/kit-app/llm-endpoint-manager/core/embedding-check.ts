@@ -1,4 +1,5 @@
-import type { ModelKind } from "../vendor/kit/capabilities";
+// vendored from obsidian-kit@0.117.0, src/apps/llm-endpoint-manager/core/embedding-check.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+import type { ModelKind } from "../../../kit/capabilities";
 import type { ManagedEndpoint } from "./model";
 
 /** Urteil über `embedding` an einer Zeile. `mismatch`: der Server sagt, das Standardmodell ist ein Chat-Modell (eine Anfrage nach

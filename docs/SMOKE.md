@@ -61,7 +61,7 @@ Jeder Punkt zählt in der CORE-TEST-19-Bilanz (grün/rot/übersprungen). 0 über
 
 ### Warum B3 zwei Server-Neustarts braucht
 
-`api.resolve()` benutzt die `ReachabilityCache` aus `src/core/reachability.ts` — ein einmal gecachtes Ergebnis (positiv wie negativ) gilt für `REACHABILITY_TTL_MS` (30 s), unabhängig davon, ob der Server inzwischen wieder erreichbar ist. `api.models()` hängt dagegen an einem komplett getrennten Cache (`model-list-cache` in `src/core/api.ts`) und probt bei `force:true` immer live. Der Treiber nutzt das bewusst aus, um beide Cache-Schichten getrennt zu zeigen:
+`api.resolve()` benutzt die `ReachabilityCache` aus `src/vendor/kit-app/llm-endpoint-manager/core/reachability.ts` — ein einmal gecachtes Ergebnis (positiv wie negativ) gilt für `REACHABILITY_TTL_MS` (30 s), unabhängig davon, ob der Server inzwischen wieder erreichbar ist. `api.models()` hängt dagegen an einem komplett getrennten Cache (`model-list-cache` in `src/vendor/kit-app/llm-endpoint-manager/core/api.ts`) und probt bei `force:true` immer live. Der Treiber nutzt das bewusst aus, um beide Cache-Schichten getrennt zu zeigen:
 
 1. Fake-Server stoppen, Cache-Eintrag der URL explizit invalidieren (`handle.invalidateUrl` — genau das, was jede Endpunkt-Mutation in der Settings-UI ohnehin auslöst) → `resolve("chat")` probt frisch gegen den toten Server → `no-endpoint`.
 2. Denselben Port wieder öffnen, **ohne** den Cache erneut zu invalidieren → `resolve("chat")` liest weiter den (jetzt veralteten) negativen Cache-Eintrag → immer noch `no-endpoint`, obwohl der Server längst wieder antwortet.
@@ -69,7 +69,7 @@ Jeder Punkt zählt in der CORE-TEST-19-Bilanz (grün/rot/übersprungen). 0 über
 
 ## Gegenprobe (Pflicht, Step 2 im Task-Brief)
 
-Beleg, dass B3 wirklich die TTL/Cache-Semantik misst und nicht zufällig grün ist: `REACHABILITY_TTL_MS` in `src/core/reachability.ts` testweise auf `0` gesetzt (Cache-Einträge laufen sofort ab), gebaut, ins Staging-Vault deployt, Lauf wiederholt — danach zurückgesetzt und erneut grün verifiziert. Beide Läufe gegen dieselbe Zweitinstanz (Port 9395), Plugin vor jedem Lauf per `disablePlugin`/`enablePlugin` neu geladen.
+Beleg, dass B3 wirklich die TTL/Cache-Semantik misst und nicht zufällig grün ist: `REACHABILITY_TTL_MS` in `src/vendor/kit-app/llm-endpoint-manager/core/reachability.ts` testweise auf `0` gesetzt (Cache-Einträge laufen sofort ab), gebaut, ins Staging-Vault deployt, Lauf wiederholt — danach zurückgesetzt und erneut grün verifiziert. Beide Läufe gegen dieselbe Zweitinstanz (Port 9395), Plugin vor jedem Lauf per `disablePlugin`/`enablePlugin` neu geladen.
 
 **Lage 1 — TTL = 30 000 ms (Normalzustand):** 9/9 grün, 0 übersprungen (Stand der Gegenprobe: damals 9 Punkte; die Soll-Liste hat heute 28).
 

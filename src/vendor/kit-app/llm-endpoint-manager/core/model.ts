@@ -1,11 +1,12 @@
-import { arrayThen, validateSettings } from "../vendor/kit/settings_schema";
-import { isRecord } from "../vendor/kit/is-record";
-import type { EndpointConfig } from "../vendor/kit/endpoint_config";
-import { secretIdFor } from "../vendor/kit/secrets";
-import type { Provider, Capability, ApiModelInfo, EndpointTransport, ShortcutTransportConfig } from "../vendor/kit/endpoint-source";
-import { BACKEND_IDS, FAMILY_IDS, MODEL_FAMILY_IDS, type BackendId, type FamilyId, type ModelFamilyId } from "../vendor/kit/sampling-profiles";
+// vendored from obsidian-kit@0.117.0, src/apps/llm-endpoint-manager/core/model.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+import { arrayThen, validateSettings } from "../../../kit/settings_schema";
+import { isRecord } from "../../../kit/is-record";
+import type { EndpointConfig } from "../../../kit/endpoint_config";
+import { secretIdFor } from "../../../kit/secrets";
+import type { Provider, Capability, ApiModelInfo, EndpointTransport, ShortcutTransportConfig } from "../../../kit/endpoint-source";
+import { BACKEND_IDS, FAMILY_IDS, MODEL_FAMILY_IDS, type BackendId, type FamilyId, type ModelFamilyId } from "../../../kit/sampling-profiles";
 
-export type { Provider, Capability, EndpointTransport, ShortcutTransportConfig } from "../vendor/kit/endpoint-source";
+export type { Provider, Capability, EndpointTransport, ShortcutTransportConfig } from "../../../kit/endpoint-source";
 
 /** `as const satisfies` statt eines Laufzeit-Arrays über dem Typ: erweitert ein Re-Vendoring die
  *  `Provider`/`Capability`-Union der Kit-Quelle, bricht der Compiler HIER statt still einen

@@ -1,32 +1,25 @@
-import { App, Notice, PluginSettingTab, Setting, type ButtonComponent, type SettingDefinitionItem } from "obsidian";
-import type LlmEndpointManagerPlugin from "../main";
-import { getLang, t } from "../vendor/kit/i18n";
-import { confirmAction } from "../vendor/kit-obsidian/confirm";
-import { settingBodyHost } from "../vendor/kit-obsidian/settings_walker";
-import { githubHelpUrls, helpSettingDefinition, type HelpSettingOptions } from "../vendor/kit-obsidian/help-setting";
-import { buildEndpointList, type EndpointListStrings, type EndpointSecretHook } from "../vendor/kit-obsidian/endpoint-list";
-import { createModelListCache, type ModelListCache } from "../vendor/kit/model-list-cache";
-import { endpointStatusText, endpointWarningText } from "../vendor/kit-obsidian/endpoint-status-text";
-import { authHeaders, type EndpointRole } from "../vendor/kit/endpoint_config";
-import { normalizeEndpoint } from "../vendor/kit/endpoint";
-import { BACKEND_IDS, BACKENDS, FAMILIES, FAMILY_IDS, MODEL_FAMILIES, type BackendId, type FamilyId } from "../vendor/kit/sampling-profiles";
-import { probeBaseUrl, probeEndpoint, type ModelKind } from "../vendor/kit/capabilities";
+// vendored from obsidian-kit@0.117.0, src/apps/llm-endpoint-manager/obsidian/settings-tab.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+import { App, Notice, PluginSettingTab, Setting, type ButtonComponent, type Plugin, type SettingDefinitionItem } from "obsidian";
+import type { EndpointManagerController } from "./controller";
+import { createViewKeeper } from "../../../kit-obsidian/keep-view";
+import { getLang, t } from "../../../kit/i18n";
+import { confirmAction } from "../../../kit-obsidian/confirm";
+import { settingBodyHost } from "../../../kit-obsidian/settings_walker";
+import { githubHelpUrls, helpSettingDefinition, type HelpSettingOptions } from "../../../kit-obsidian/help-setting";
+import { buildEndpointList, type EndpointListStrings, type EndpointSecretHook } from "../../../kit-obsidian/endpoint-list";
+import { createModelListCache, type ModelListCache } from "../../../kit/model-list-cache";
+import { endpointStatusText, endpointWarningText } from "../../../kit-obsidian/endpoint-status-text";
+import { authHeaders, type EndpointRole } from "../../../kit/endpoint_config";
+import { normalizeEndpoint } from "../../../kit/endpoint";
+import { BACKEND_IDS, BACKENDS, FAMILIES, FAMILY_IDS, MODEL_FAMILIES, type BackendId, type FamilyId } from "../../../kit/sampling-profiles";
+import { probeBaseUrl, probeEndpoint, type ModelKind } from "../../../kit/capabilities";
 import { embeddingVerdict, modelKindAskable } from "../core/embedding-check";
 import { CAPABILITIES, PROVIDERS, DEFAULT_SHORTCUT_NAME, DEFAULT_SHORTCUT_TIMEOUT_MS, configuredModelNames, labelFromUrl, newId, withProvider, type ManagedEndpoint, type Provider } from "../core/model";
 import { modelRows, setModelMeta, type ModelRow } from "../core/model-rows";
 import { PRESETS, capabilitiesForProvider } from "../core/provider";
 import { firstActiveUrl, materialize } from "../core/reachability";
 import { clientFor, capabilityFetch, loadModelContext, loadModelKind } from "./http";
-import type { ModelContext } from "../vendor/kit/model-context";
-
-/** Ein Feld in einer Endpunkt-Zeile, ohne Elementbezug: die n-te Zeile, Beschriftung des Feldes, wievieltes unter gleich beschrifteten und
- *  seine Stelle unter allen Feldern der Zeile (Rückfall: die Beschriftung nennt die URL, und die kann sich mit der Eingabe ändern). */
-interface FieldKey { row: number; label: string; nth: number; index: number }
-/** Was der Nutzer vor einem Neuaufbau sah: wie weit das Einstellungs-Fenster gescrollt war und in welchem Feld er war. */
-interface ViewKeep { scroller: HTMLElement | null; top: number; field: FieldKey | null }
-
-const FIELD_SELECTOR = "input, select, textarea";
-const FIELD_TAGS = ["INPUT", "SELECT", "TEXTAREA"];
+import type { ModelContext } from "../../../kit/model-context";
 
 type ItemDef = { name?: string; desc?: string; render?: (setting: Setting) => void };
 type GroupDef = { type?: string; heading?: string; items?: ItemDef[] };
@@ -66,15 +59,13 @@ export class LlmEndpointManagerSettingTab extends PluginSettingTab {
    *  Proben. Daraus bestimmt `active()` die Zeile, die `resolve("chat")` gerade bekäme. */
   private ownSaves = 0;
   private unsubscribeChanged: (() => void) | null = null;
-  /** Das Feld einer Endpunkt-Zeile, in dem der Nutzer zuletzt war (nur solange er nicht woanders hingetippt hat). Die Zeilen sperren sich
-   *  beim Übernehmen einer URL oder eines Schlüssels und werden neu gebaut; ohne diese Notiz stünde der Nutzer danach im Leeren. */
-  private lastField: FieldKey | null = null;
-  private focusWatched = false;
+  /** Hält Scrollstand und Feld über jedes Neuzeichnen (Kit `keep-view`); die Endpunkt-Liste ist eine einzige Einstellung. */
+  private view = createViewKeeper(() => this.containerEl, ".okit-ep-row");
   private rowReach = new Map<string, boolean>();
   private rowProbes = new Map<string, Promise<unknown>>();
 
-  constructor(app: App, readonly plugin: LlmEndpointManagerPlugin) {
-    super(app, plugin);
+  constructor(app: App, owner: Plugin, readonly ctl: EndpointManagerController) {
+    super(app, owner);
   }
 
   getSettingDefinitions(): SettingDefinitionItem[] {
@@ -106,87 +97,9 @@ export class LlmEndpointManagerSettingTab extends PluginSettingTab {
     this.modelLists.clear();   // Kit-Vertrag: sonst bleibt „nicht erreichbar" für die Sitzung stehen
   }
 
-  /** Merkt sich das Feld einer Endpunkt-Zeile, in das der Nutzer als Nächstes will. Am Container, nicht an den Zeilen: die werden neu gebaut.
-   *  `focusin` allein reicht nicht: das Übernehmen einer Eingabe (blur des Feldes davor) sperrt alle Felder, noch bevor das nächste den Fokus
-   *  bekommt; es meldet nie `focusin`. Darum zählt schon der Fingerdruck (`pointerdown`, vor dem blur) und bei Tab das folgende Feld. */
-  private watchFocus(): void {
-    if (this.focusWatched) return;
-    this.focusWatched = true;
-    this.containerEl.addEventListener("focusin", (e: Event) => { this.lastField = this.fieldKeyOf(e.target as HTMLElement | null); });
-    // Ein Tipp auf etwas anderes als ein Feld beendet die Spur: ein spätes Neuzeichnen holt den Fokus dann nicht zurück.
-    this.containerEl.addEventListener("pointerdown", (e: Event) => { this.lastField = this.fieldKeyOf(e.target as HTMLElement | null); }, true);
-    this.containerEl.addEventListener("keydown", (e: Event) => {
-      const k = e as KeyboardEvent;
-      if (k.key !== "Tab") return;
-      const flat = this.rowFields().flat();
-      const at = flat.indexOf(k.target as HTMLElement);
-      if (at < 0) return;
-      this.lastField = this.fieldKeyOf(flat[at + (k.shiftKey ? -1 : 1)] ?? null);
-    }, true);
-  }
-
-  private isField(el: HTMLElement | null): boolean {
-    return !!el && FIELD_TAGS.includes(String(el.tagName).toUpperCase());
-  }
-
-  /** Die Felder jeder Endpunkt-Zeile, in Dokumentreihenfolge (Zeile → Felder). */
-  private rowFields(): HTMLElement[][] {
-    return Array.from(this.containerEl.querySelectorAll<HTMLElement>(".okit-ep-row"))
-      .map((r) => Array.from(r.querySelectorAll<HTMLElement>(FIELD_SELECTOR)));
-  }
-
-  private fieldKeyOf(el: HTMLElement | null): FieldKey | null {
-    if (!el || !this.isField(el)) return null;
-    const rows = this.rowFields();
-    const row = rows.findIndex((fields) => fields.includes(el));
-    const label = el.getAttribute("aria-label");
-    if (row < 0 || !label) return null;
-    const same = (rows[row] ?? []).filter((f) => f.getAttribute("aria-label") === label);
-    return { row, label, nth: Math.max(0, same.indexOf(el)), index: (rows[row] ?? []).indexOf(el) };
-  }
-
-  /** Der Rollbalken des Einstellungs-Fensters: der nächste Vorfahre, der scrollt. `getComputedStyle` des Fensters, in dem das
-   *  Element lebt (die Einstellungen sind ein eigenes Fenster, das globale `getComputedStyle` wäre das des Hauptfensters). */
-  private scrollerOf(el: HTMLElement): HTMLElement | null {
-    for (let a = el.parentElement; a; a = a.parentElement) {
-      const overflow = a.ownerDocument?.defaultView?.getComputedStyle(a).overflowY ?? "";
-      if (overflow === "auto" || overflow === "scroll") return a;
-    }
-    return null;
-  }
-
-  private keepView(): ViewKeep {
-    const scroller = this.scrollerOf(this.containerEl);
-    return { scroller, top: scroller?.scrollTop ?? 0, field: this.lastField };
-  }
-
-  private restoreView(keep: ViewKeep): void {
-    const f = keep.field;
-    if (f) {
-      const fields = this.rowFields()[f.row] ?? [];
-      const target = fields.filter((x) => x.getAttribute("aria-label") === f.label)[f.nth] ?? fields[f.index];
-      // preventScroll: der Fokus holt die Zeile nicht in die Fenstermitte, die Lage bleibt, wie der Nutzer sie hatte.
-      target?.focus({ preventScroll: true });
-    }
-    // Zuletzt, nach jedem Fokus: ein Fokus kann (iOS) das Fenster verschieben.
-    if (keep.scroller) keep.scroller.scrollTop = keep.top;
-  }
-
-  /** Lässt das Element los, das gerade Fokus hat, wenn es in der Liste steckt. Zeichnet Obsidian eine Einstellung neu, in der das aktive
-   *  Element liegt, fokussiert es danach das erste fokussierbare Element dieser Einstellung (app.js `fc`, Obsidian 1.15.1) — bei uns das
-   *  URL-Feld der ersten Zeile, weil die ganze Endpunkt-Liste eine einzige Einstellung ist. Am Telefon springt die Seite dorthin. */
-  private releaseFocus(): void {
-    const doc = this.containerEl.ownerDocument;
-    const active = doc?.activeElement as HTMLElement | null | undefined;
-    if (active && active !== doc.body && this.containerEl.contains(active)) active.blur();
-  }
-
   /** Neu zeichnen, ohne dass der Nutzer die Stelle verliert: Scrollposition und das Feld, in dem er war, bleiben. */
   private refreshUi(): void {
-    const keep = this.keepView();
-    this.releaseFocus();
-    this.update();
-    this.restoreView(keep);
+    this.view.redraw(() => { this.update(); });
   }
 
   private endpointStrings(): EndpointListStrings {
@@ -218,16 +131,16 @@ export class LlmEndpointManagerSettingTab extends PluginSettingTab {
    *  die Zeile meldet „nicht erreichbar", obwohl der Token stimmt. Bewusst nicht `materialize()`:
    *  das verwirft deaktivierte Einträge und Einträge ohne Token, die Zeile soll sie trotzdem prüfen. */
   private withToken(cfg: ManagedEndpoint): ManagedEndpoint {
-    const token = cfg.secretId ? this.plugin.secrets.get(cfg.secretId) : null;
+    const token = cfg.secretId ? this.ctl.secrets.get(cfg.secretId) : null;
     return token ? { ...cfg, apiKey: token } : cfg;
   }
 
   private secretHook(): EndpointSecretHook<ManagedEndpoint> {
     return {
-      available: this.plugin.keychain,
-      has: (cfg) => cfg.secretId !== undefined && this.plugin.secrets.has(cfg.secretId),
-      set: (cfg, _i, value) => this.own(() => this.plugin.setSecret(cfg, value)),
-      clear: (cfg) => this.own(() => this.plugin.clearSecret(cfg)),
+      available: this.ctl.keychain,
+      has: (cfg) => cfg.secretId !== undefined && this.ctl.secrets.has(cfg.secretId),
+      set: (cfg, _i, value) => this.own(() => this.ctl.setSecret(cfg, value)),
+      clear: (cfg) => this.own(() => this.ctl.clearSecret(cfg)),
     };
   }
 
@@ -256,7 +169,7 @@ export class LlmEndpointManagerSettingTab extends PluginSettingTab {
     return {
       ...base,
       probe: () => {
-        const eps = this.plugin.settings.endpoints;
+        const eps = this.ctl.settings.endpoints;
         const idx = eps.findIndex((e) => e.id === cfg.id);
         const earlier = (idx < 0 ? [] : eps.slice(0, idx)).flatMap((e) => this.rowProbes.get(normalizeEndpoint(e.url)) ?? []);
         const run = Promise.allSettled(earlier).then(() => base.probe()).then((status) => { this.rowReach.set(key, status.reachable); return status; });
@@ -270,10 +183,10 @@ export class LlmEndpointManagerSettingTab extends PluginSettingTab {
    *  `plugin.removeEndpoint` (`forgetEndpoint`: Token und Zwischenspeicher), die Liste kennt den Schlüsselbund nicht. */
   private applyEndpointList(eps: ManagedEndpoint[]): void {
     const kept = new Set(eps.map((e) => e.id));
-    for (const old of this.plugin.settings.endpoints) {
-      if (old.id && !kept.has(old.id)) this.plugin.forgetEndpoint(old);
+    for (const old of this.ctl.settings.endpoints) {
+      if (old.id && !kept.has(old.id)) this.ctl.forgetEndpoint(old);
     }
-    this.plugin.settings.endpoints = this.complete(eps);
+    this.ctl.settings.endpoints = this.complete(eps);
   }
 
   /** Eigene Speicherung dieses Tabs: `saveSettings` meldet „changed“ synchron, der Tab soll darauf nicht
@@ -289,7 +202,7 @@ export class LlmEndpointManagerSettingTab extends PluginSettingTab {
     // Melden ein neues Abo anlegt, wird von der Listener-Menge des Managers im selben Durchlauf erneut gerufen
     // (Endlosschleife, gemessen im Smoke: Renderer 108 % CPU, Runtime.evaluate läuft in den Timeout).
     if (this.unsubscribeChanged) return;
-    this.unsubscribeChanged = this.plugin.api.on("changed", () => { if (this.ownSaves === 0) this.refreshUi(); });
+    this.unsubscribeChanged = this.ctl.api.on("changed", () => { if (this.ownSaves === 0) this.refreshUi(); });
   }
 
   private stopWatching(): void {
@@ -302,18 +215,18 @@ export class LlmEndpointManagerSettingTab extends PluginSettingTab {
     this.watchChanges();
     // Obsidian zeichnet den Tab selbst aus `getSettingDefinitions()` (`update()` liest sie neu); Code, der bei jedem Zeichnen laufen muss, gehört
     // deshalb in diesen Render-Haken. Der Container des Tabs überlebt jedes Neuzeichnen.
-    this.watchFocus();
+    this.view.watch();
     const listHost = settingBodyHost(setting);
     buildEndpointList<ManagedEndpoint>({
       containerEl: listHost,
       label: t("set.endpoints"), desc: t("set.endpointsDesc"), placeholder: "http://localhost:1234",
       strings: this.endpointStrings(), cache: this.modelLists,
-      get: () => this.plugin.settings.endpoints,
+      get: () => this.ctl.settings.endpoints,
       set: (eps) => { this.applyEndpointList(eps); },
-      active: () => firstActiveUrl(this.plugin.settings.endpoints, "chat", (u) => this.rowReach.get(u), (sid) => this.plugin.secrets.get(sid)),
+      active: () => firstActiveUrl(this.ctl.settings.endpoints, "chat", (u) => this.rowReach.get(u), (sid) => this.ctl.secrets.get(sid)),
       clientFor: (cfg) => this.rowClient(cfg),
-      save: () => this.own(() => this.plugin.saveSettings()),
-      reconnect: async () => { this.plugin.handle.reachability.clear(); },
+      save: () => this.own(() => this.ctl.saveSettings()),
+      reconnect: () => { this.ctl.handle.reachability.clear(); return Promise.resolve(); },
       rerender: () => { this.refreshUi(); },
       presets: PRESETS.map((p) => ({ label: p.label, url: p.url })),
       secret: this.secretHook(),
@@ -339,11 +252,11 @@ export class LlmEndpointManagerSettingTab extends PluginSettingTab {
 
   private renderExtra(host: HTMLElement, cfg: ManagedEndpoint): void {
     const save = async (mutate: (e: ManagedEndpoint) => void): Promise<void> => {
-      const target = this.plugin.settings.endpoints.find((e) => e.id === cfg.id);
+      const target = this.ctl.settings.endpoints.find((e) => e.id === cfg.id);
       if (!target) return;
       mutate(target);
-      this.plugin.handle.invalidateUrl(target.url);
-      await this.own(() => this.plugin.saveSettings());
+      this.ctl.handle.invalidateUrl(target.url);
+      await this.own(() => this.ctl.saveSettings());
     };
     new Setting(host).setName(t("row.label")).addText((tx) => {
       tx.setValue(cfg.label);
@@ -391,7 +304,7 @@ export class LlmEndpointManagerSettingTab extends PluginSettingTab {
     const embed = host.createDiv({ cls: "lem-row-embed" });
     embed.setAttribute("data-for", cfg.id);
     this.syncEmbeddingNote(host, cfg.id);
-    if (cfg.secretId && !this.plugin.secrets.has(cfg.secretId)) host.createDiv({ cls: "lem-row-warn", text: t("row.secretMissing") });
+    if (cfg.secretId && !this.ctl.secrets.has(cfg.secretId)) host.createDiv({ cls: "lem-row-warn", text: t("row.secretMissing") });
   }
 
   /** Kurzbefehl-Name, Timeout und der Probelauf-Knopf (Spec § Baustein 2) — Johannes' iPhone-
@@ -430,7 +343,7 @@ export class LlmEndpointManagerSettingTab extends PluginSettingTab {
     btn.setDisabled(true);
     btn.setButtonText(t("ep.appleProbeRunning"));
     try {
-      const r = await this.plugin.shortcutsBridge.run({ shortcut: shortcut.name, input: t("ep.appleProbePrompt"), timeoutMs: shortcut.timeoutMs });
+      const r = await this.ctl.shortcutsBridge.run({ shortcut: shortcut.name, input: t("ep.appleProbePrompt"), timeoutMs: shortcut.timeoutMs });
       if (r.ok) new Notice(t("ep.appleProbeOk", r.result.slice(0, 200)), 10000);
       else new Notice(t("ep.appleProbeFailed", r.reason, r.message), 10000);
     } finally {
@@ -440,7 +353,7 @@ export class LlmEndpointManagerSettingTab extends PluginSettingTab {
   }
 
   private syncCapWarning(host: HTMLElement, id: string): void {
-    const e = this.plugin.settings.endpoints.find((x) => x.id === id);
+    const e = this.ctl.settings.endpoints.find((x) => x.id === id);
     // querySelectorAll statt querySelector + Klasse-only-Selektor: der Obsidian-Mock
     // (tests/vendor/kit/obsidian-mock.ts) kennt weder ersteres noch ein Attribut-Selektor-Suffix
     // an einer Klasse — Filterung nach data-for deshalb hier in JS, nicht im Selektor.
@@ -461,7 +374,7 @@ export class LlmEndpointManagerSettingTab extends PluginSettingTab {
       note.removeClass("is-unverified");
       if (level) note.addClass(level);
     };
-    const e = this.plugin.settings.endpoints.find((x) => x.id === id);
+    const e = this.ctl.settings.endpoints.find((x) => x.id === id);
     if (!e || embeddingVerdict(e, "unknown") === "none") { show("", ""); return; }
     if (!modelKindAskable(e)) { show(t("row.embeddingNoModel"), "is-unverified"); return; }
     const key = `${normalizeEndpoint(e.url)}|${e.provider}|${e.model ?? ""}`;
@@ -476,7 +389,7 @@ export class LlmEndpointManagerSettingTab extends PluginSettingTab {
     show("", "");
     if (this.embeddingAsking.has(key)) return;
     this.embeddingAsking.add(key);
-    const m = materialize(e, (sid) => this.plugin.secrets.get(sid));
+    const m = materialize(e, (sid) => this.ctl.secrets.get(sid));
     const ask: Promise<ModelKind> = "error" in m ? Promise.resolve("unknown") : loadModelKind(m.config, e.provider).catch((): ModelKind => "unknown");
     void ask.then((kind) => {
       this.embeddingAsking.delete(key);
@@ -490,7 +403,7 @@ export class LlmEndpointManagerSettingTab extends PluginSettingTab {
    *  dort verschöbe deren Form). Eigene Gruppe, ein Block je Endpunkt. */
   private renderModelsAndBackend(setting: Setting): void {
     const host = settingBodyHost(setting);
-    for (const ep of this.plugin.settings.endpoints) {
+    for (const ep of this.ctl.settings.endpoints) {
       new Setting(host).setName(ep.label).setHeading();
       // apple-shortcuts hat weder eine Sampling-Familie (FamilyId ist an code-kits
       // Request-Tuning-Vertrag gekoppelt, den dieser Provider nicht bedient — keine
@@ -515,20 +428,20 @@ export class LlmEndpointManagerSettingTab extends PluginSettingTab {
     const listHost = host.createDiv({ cls: "lem-models-list" });
     const draw = (listed: string[]): void => {
       listHost.empty();
-      const current = this.plugin.settings.endpoints.find((e) => e.id === cfg.id) ?? cfg;
+      const current = this.ctl.settings.endpoints.find((e) => e.id === cfg.id) ?? cfg;
       for (const row of modelRows(listed, current.models)) this.renderModelRow(listHost, current, row);
     };
     draw([]);
-    void this.plugin.api.models(cfg.id).then((r) => { if (Array.isArray(r)) draw(r); });
+    void this.ctl.api.models(cfg.id).then((r) => { if (Array.isArray(r)) draw(r); });
   }
 
   private renderModelRow(host: HTMLElement, cfg: ManagedEndpoint, row: ModelRow): void {
     const save = async (patch: { family?: FamilyId | null; aliasOf?: string | null }): Promise<void> => {
-      const target = this.plugin.settings.endpoints.find((e) => e.id === cfg.id);
+      const target = this.ctl.settings.endpoints.find((e) => e.id === cfg.id);
       if (!target) return;
       const updated = setModelMeta(target, row.id, patch);
       if (updated.models) target.models = updated.models; else delete target.models;
-      await this.own(() => this.plugin.saveSettings());
+      await this.own(() => this.ctl.saveSettings());
     };
     const setting = new Setting(host).setName(row.id);
     setting.addDropdown((d) => {
@@ -560,10 +473,10 @@ export class LlmEndpointManagerSettingTab extends PluginSettingTab {
   }
 
   private async saveBackend(id: string, backend: BackendId | null): Promise<void> {
-    const target = this.plugin.settings.endpoints.find((e) => e.id === id);
+    const target = this.ctl.settings.endpoints.find((e) => e.id === id);
     if (!target) return;
     if (backend) target.backend = backend; else delete target.backend;
-    await this.own(() => this.plugin.saveSettings());
+    await this.own(() => this.ctl.saveSettings());
   }
 
   /** `capabilityFetch` fragt nur `/api/config`, `/api/show`, `/api/v1/models`, `/api/v0/models`
@@ -583,34 +496,34 @@ export class LlmEndpointManagerSettingTab extends PluginSettingTab {
    *  zu unterscheiden, sobald mehrere Status-Zeilen (Endpunkte, Konsumenten) danebenstehen. */
   private renderKeychainStatus(setting: Setting): void {
     const host = settingBodyHost(setting);
-    host.createDiv({ cls: "lem-keychain-status", text: this.plugin.keychain ? t("set.keychainOk") : t("set.keychainMissing") });
+    host.createDiv({ cls: "lem-keychain-status", text: this.ctl.keychain ? t("set.keychainOk") : t("set.keychainMissing") });
     this.renderOrphans(host);
   }
 
   /** Verwaiste Schlüsselbund-Einträge: nur zählen und auf Knopfdruck (mit Bestätigung) entfernen,
    *  nie automatisch (Entscheidung Johannes 2026-10-15). Ohne Treffer keine Zeile. */
   private renderOrphans(host: HTMLElement): void {
-    const count = this.plugin.orphanSecrets().length;
+    const count = this.ctl.orphanSecrets().length;
     if (count === 0) return;
     new Setting(host)
       .setName(count === 1 ? t("set.orphansOne") : t("set.orphansMany", String(count)))
       .setDesc(t("set.orphansDesc"))
       .addButton((b) => b.setButtonText(t("set.orphansClean")).onClick(async () => {
-        const n = this.plugin.orphanSecrets().length;
+        const n = this.ctl.orphanSecrets().length;
         if (n === 0) { this.refreshUi(); return; }
         const ok = await confirmAction(this.app, {
           title: t("set.orphansConfirmTitle"), message: t("set.orphansConfirm", String(n)),
           confirmLabel: t("set.orphansDelete"), cancelLabel: t("set.orphansCancel"),
         });
         if (!ok) return;
-        new Notice(t("notice.orphansCleaned", String(this.plugin.cleanOrphanSecrets())));
+        new Notice(t("notice.orphansCleaned", String(this.ctl.cleanOrphanSecrets())));
         this.refreshUi();
       }));
   }
 
   private renderConsumers(setting: Setting): void {
     const host = settingBodyHost(setting);
-    const records = this.plugin.handle.callers();
+    const records = this.ctl.handle.callers();
     if (records.length === 0) { host.createDiv({ cls: "lem-consumers-empty", text: t("set.consumersEmpty") }); return; }
     for (const r of [...records].reverse()) {
       const when = new Date(r.at).toLocaleTimeString();

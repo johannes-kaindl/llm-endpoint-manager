@@ -1,6 +1,7 @@
-import { extractModelIds } from "../vendor/kit/endpoint_diagnostics";
-import type { ApiModelInfo } from "../vendor/kit/endpoint-source";
-import type { BackendId } from "../vendor/kit/sampling-profiles";
+// vendored from obsidian-kit@0.117.0, src/apps/llm-endpoint-manager/core/provider.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+import { extractModelIds } from "../../../kit/endpoint_diagnostics";
+import type { ApiModelInfo } from "../../../kit/endpoint-source";
+import type { BackendId } from "../../../kit/sampling-profiles";
 import type { Capability, EndpointTransport, Provider, ShortcutTransportConfig } from "./model";
 import { ANTHROPIC_URL, APPLE_SHORTCUTS_URL, DEFAULT_SHORTCUT_NAME, DEFAULT_SHORTCUT_TIMEOUT_MS } from "./model";
 

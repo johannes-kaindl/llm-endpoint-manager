@@ -1,5 +1,6 @@
-import { normalizeEndpoint } from "../vendor/kit/endpoint";
-import type { EndpointConfig } from "../vendor/kit/endpoint_config";
+// vendored from obsidian-kit@0.117.0, src/apps/llm-endpoint-manager/core/reachability.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+import { normalizeEndpoint } from "../../../kit/endpoint";
+import type { EndpointConfig } from "../../../kit/endpoint_config";
 import type { Capability, EndpointTransport, ManagedEndpoint } from "./model";
 
 export const REACHABILITY_TTL_MS = 30_000;

@@ -1,5 +1,6 @@
-import { familyFromName, type FamilyId, type ModelFamilyId } from "../vendor/kit/sampling-profiles";
-import type { ApiModelInfo } from "../vendor/kit/endpoint-source";
+// vendored from obsidian-kit@0.117.0, src/apps/llm-endpoint-manager/core/model-rows.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+import { familyFromName, type FamilyId, type ModelFamilyId } from "../../../kit/sampling-profiles";
+import type { ApiModelInfo } from "../../../kit/endpoint-source";
 import type { ManagedEndpoint } from "./model";
 
 export interface ModelRow { id: string; family?: FamilyId; displayFamily?: ModelFamilyId; suggested: FamilyId | null; aliasOf?: string }

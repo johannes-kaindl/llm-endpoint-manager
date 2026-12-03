@@ -225,7 +225,7 @@ async function main(): Promise<void> {
   // Idempotent: derselbe Schritt laeuft im Normalweg ueber `schliesse()` im `finally`.
   const zustandZurueck = async (): Promise<void> => {
     await cdp.evaluate(`
-      const p = app.plugins.plugins[${q(PLUGIN_ID)}];
+      const p = app.plugins.plugins[${q(PLUGIN_ID)}]?.controller;
       if (p) { p.settings.endpoints = []; await p.saveSettings(); }
       ${activeSecretId ? SECRET_WEG(q(activeSecretId)) : ""}
       return true;
@@ -278,14 +278,14 @@ async function main(): Promise<void> {
     // Ctrl-C abgebrochenen Vorlaufs (der Schluesselbund-Eintrag aus A3 ist UUID-keyed und ohne
     // Listing-API von hier aus nicht auffindbar — der Handler unten verhindert seine Entstehung
     // direkt, statt sie hinterher zu erkennen).
-    const vorher = await cdp.evaluate<number>(`return app.plugins.plugins[${q(PLUGIN_ID)}].settings.endpoints.length;`);
+    const vorher = await cdp.evaluate<number>(`return app.plugins.plugins[${q(PLUGIN_ID)}].controller.settings.endpoints.length;`);
     record(
       "C2 Keine liegen gebliebenen Test-Endpunkte aus einem abgebrochenen Vorlauf",
       vorher === 0,
       vorher === 0 ? "Liste war leer" : `${vorher} Endpunkt(e) gefunden und weggeraeumt`,
     );
     await cdp.evaluate(`
-      const p = app.plugins.plugins[${q(PLUGIN_ID)}];
+      const p = app.plugins.plugins[${q(PLUGIN_ID)}].controller;
       p.settings.endpoints = [];
       await p.saveSettings();
       return true;
@@ -303,7 +303,7 @@ async function main(): Promise<void> {
     const presetOk = await clickReal(settings.cdp, settings.el(`Array.from(root.querySelectorAll("button")).find((b) => b.textContent.trim() === "LM Studio")`));
     const nachPreset = await pollUntil<{ ok: boolean }>(settings.cdp, `return (${settings.el(`root.querySelectorAll(".okit-ep-row").length`)}) === 2 ? { ok: true } : null;`, 8000, 300);
     const ep0 = await cdp.evaluate<{ url: string; provider: string; caps: string[]; id: string } | null>(`
-      const e = app.plugins.plugins[${q(PLUGIN_ID)}].settings.endpoints[0];
+      const e = app.plugins.plugins[${q(PLUGIN_ID)}].controller.settings.endpoints[0];
       return e ? { url: e.url, provider: e.provider, caps: [...e.capabilities].sort(), id: e.id } : null;
     `);
     const capsOk = ep0 !== null && JSON.stringify(ep0.caps) === JSON.stringify(["chat", "vision"]);
@@ -327,11 +327,11 @@ async function main(): Promise<void> {
       return { ok: true };
     `);
     const secretSet = await pollUntil<{ ok: boolean }>(cdp, `
-      const e = app.plugins.plugins[${q(PLUGIN_ID)}].settings.endpoints.find((x) => x.id === ${q(epId)});
+      const e = app.plugins.plugins[${q(PLUGIN_ID)}].controller.settings.endpoints.find((x) => x.id === ${q(epId)});
       return e && e.secretId ? { ok: true } : null;
     `, 8000, 300);
     const secretVal = await cdp.evaluate<{ v: string | null }>(`
-      const e = app.plugins.plugins[${q(PLUGIN_ID)}].settings.endpoints.find((x) => x.id === ${q(epId)});
+      const e = app.plugins.plugins[${q(PLUGIN_ID)}].controller.settings.endpoints.find((x) => x.id === ${q(epId)});
       const v = e && e.secretId ? await app.secretStorage.getSecret(e.secretId) : null;
       return { v: v ?? null };
     `);
@@ -367,7 +367,7 @@ async function main(): Promise<void> {
     const clearOkResult = await clickIconByLabel(settings, `root.querySelector(".okit-ep-row")`, "Remove token", "Token entfernen");
     const clearOk = { ok: clearOkResult };
     const secretCleared = await pollUntil<{ ok: boolean }>(cdp, `
-      const e = app.plugins.plugins[${q(PLUGIN_ID)}].settings.endpoints.find((x) => x.id === ${q(epId)});
+      const e = app.plugins.plugins[${q(PLUGIN_ID)}].controller.settings.endpoints.find((x) => x.id === ${q(epId)});
       return e && !e.secretId ? { ok: true } : null;
     `, 8000, 300);
     const secretValAfterClear = await cdp.evaluate<{ v: string | null }>(`
@@ -392,7 +392,7 @@ async function main(): Promise<void> {
     );
     const removeOk = { ok: removeOkResult };
     const removed = await pollUntil<{ ok: boolean }>(cdp, `
-      return app.plugins.plugins[${q(PLUGIN_ID)}].settings.endpoints.length === 0 ? { ok: true } : null;
+      return app.plugins.plugins[${q(PLUGIN_ID)}].controller.settings.endpoints.length === 0 ? { ok: true } : null;
     `, 8000, 300);
     const secretValAfterRemove = await cdp.evaluate<{ v: string | null }>(`
       const v = await app.secretStorage.getSecret(${q(`${PLUGIN_ID}-${epId}`)});
@@ -401,7 +401,7 @@ async function main(): Promise<void> {
     record(
       "A5 Endpunkt entfernen → Secret null, Liste leer",
       removeOk.ok && removed !== null && (secretValAfterRemove.v === null || secretValAfterRemove.v === ""),
-      `remove=${removeOk.ok}, secret=${q(secretValAfterRemove.v)}, endpoints=${(await cdp.evaluate<number>(`return app.plugins.plugins[${q(PLUGIN_ID)}].settings.endpoints.length;`))}`,
+      `remove=${removeOk.ok}, secret=${q(secretValAfterRemove.v)}, endpoints=${(await cdp.evaluate<number>(`return app.plugins.plugins[${q(PLUGIN_ID)}].controller.settings.endpoints.length;`))}`,
     );
     activeSecretId = null; // A5 hat das Token bereits mitentfernt — ab hier nichts mehr im Schluesselbund
 
@@ -411,7 +411,7 @@ async function main(): Promise<void> {
     console.log(`  Fake-Endpunkt: ${fake.url}`);
 
     const fakeId = await cdp.evaluate<string>(`
-      const p = app.plugins.plugins[${q(PLUGIN_ID)}];
+      const p = app.plugins.plugins[${q(PLUGIN_ID)}].controller;
       const id = crypto.randomUUID();
       p.settings.endpoints.push({ id, label: "gui-smoke fake", url: ${q(fake.url)}, provider: "openai", capabilities: ["chat", "embedding"], enabled: true });
       await p.saveSettings();
@@ -453,7 +453,7 @@ async function main(): Promise<void> {
     await fake.close();
     console.log("  Fake-Endpunkt gestoppt");
     const fakeUrl = fake.url;
-    await cdp.evaluate(`app.plugins.plugins[${q(PLUGIN_ID)}].handle.invalidateUrl(${q(fakeUrl)}); return true;`);
+    await cdp.evaluate(`app.plugins.plugins[${q(PLUGIN_ID)}].controller.handle.invalidateUrl(${q(fakeUrl)}); return true;`);
     const resolveDown1 = await cdp.evaluate<{ error?: string }>(`return await app.plugins.plugins[${q(PLUGIN_ID)}].api.resolve("chat");`);
 
     // Server wieder starten, WÄHREND der Cache das negative Ergebnis noch haelt (TTL 30 s,
@@ -487,7 +487,7 @@ async function main(): Promise<void> {
     // D1 — Modellblock sichtbar: Metadaten direkt ueber die API setzen (kein Netzwerk noetig),
     // Settings neu oeffnen, Zeile fuer die Modell-ID erscheint.
     await cdp.evaluate(`
-      const p = app.plugins.plugins[${q(PLUGIN_ID)}];
+      const p = app.plugins.plugins[${q(PLUGIN_ID)}].controller;
       const e = p.settings.endpoints.find((x) => x.id === ${q(fakeId)});
       e.models = [{ id: "verdigado-pro" }];
       await p.saveSettings();
@@ -547,7 +547,7 @@ async function main(): Promise<void> {
       return { ok: true };
     `);
     const familyPersisted = await pollUntil<{ ok: boolean }>(cdp, `
-      const e = app.plugins.plugins[${q(PLUGIN_ID)}].settings.endpoints.find((x) => x.id === ${q(fakeId)});
+      const e = app.plugins.plugins[${q(PLUGIN_ID)}].controller.settings.endpoints.find((x) => x.id === ${q(fakeId)});
       const m = e && e.models ? e.models.find((mm) => mm.id === "verdigado-pro") : null;
       return m && m.family === "gpt-oss" ? { ok: true } : null;
     `, 8000, 300);
@@ -572,7 +572,7 @@ async function main(): Promise<void> {
     fakeLm = await startFakeLmStudio();
     console.log(`  Fake-LM-Studio: ${fakeLm.url} (nur /api/v1/models beantwortet, sonst 404)`);
     const lmId = await cdp.evaluate<string>(`
-      const p = app.plugins.plugins[${q(PLUGIN_ID)}];
+      const p = app.plugins.plugins[${q(PLUGIN_ID)}].controller;
       const id = crypto.randomUUID();
       p.settings.endpoints.push({ id, label: "gui-smoke lmstudio", url: ${q(fakeLm.url)}, provider: "openai", capabilities: ["chat"], enabled: true, model: "smoke-model" });
       await p.saveSettings();
@@ -585,7 +585,7 @@ async function main(): Promise<void> {
       `Array.from(root.querySelectorAll("button")).filter((b) => b.textContent.trim() === "Detect" || b.textContent.trim() === "Erkennen").pop()`,
     ));
     const backendDetected = await pollUntil<{ ok: boolean }>(cdp, `
-      const e = app.plugins.plugins[${q(PLUGIN_ID)}].settings.endpoints.find((x) => x.id === ${q(lmId)});
+      const e = app.plugins.plugins[${q(PLUGIN_ID)}].controller.settings.endpoints.find((x) => x.id === ${q(lmId)});
       return e && e.backend === "lmstudio" ? { ok: true } : null;
     `, 8000, 300);
     await fakeLm.close();
@@ -605,11 +605,11 @@ async function main(): Promise<void> {
       `Array.from(root.querySelectorAll("button")).find((b) => ["Apple Intelligence (on-device)", "Apple Intelligence (auf dem Gerät)"].includes(b.textContent.trim()))`,
     ));
     const appleRowAppeared = await pollUntil<{ ok: boolean }>(cdp, `
-      const p = app.plugins.plugins[${q(PLUGIN_ID)}];
+      const p = app.plugins.plugins[${q(PLUGIN_ID)}].controller;
       return p.settings.endpoints.some((e) => e.provider === "apple-shortcuts") ? { ok: true } : null;
     `, 8000, 300);
     const appleEp = await cdp.evaluate<{ url: string; provider: string; transport: string; shortcut: { name: string; timeoutMs: number }; models?: unknown } | null>(`
-      const e = app.plugins.plugins[${q(PLUGIN_ID)}].settings.endpoints.find((x) => x.provider === "apple-shortcuts");
+      const e = app.plugins.plugins[${q(PLUGIN_ID)}].controller.settings.endpoints.find((x) => x.provider === "apple-shortcuts");
       return e ? { url: e.url, provider: e.provider, transport: e.transport, shortcut: e.shortcut, models: e.models } : null;
     `);
     // Der Modellblock des Apple-Endpunkts kommt aus den Kit-Daten (Anzeige-Familie), nicht aus einem Fliesstext.
@@ -627,7 +627,7 @@ async function main(): Promise<void> {
     // G3 — Entscheidung Johannes 2026-12-01: ein Endpunkt ohne abfragbare Liste meldet die eingetragenen Modelle. Die Kit-Modellzeile zeigt
     // ihren Hinweis bei `models.length === 0`; gemessen wird die Quelle, die sie liest (`modelList`). Der tote Endpunkt mit Hinweis ist M1.
     const appleList = await cdp.evaluate<{ models: string[]; reachable: boolean } | { error: string } | null>(`
-      const p = app.plugins.plugins[${q(PLUGIN_ID)}];
+      const p = app.plugins.plugins[${q(PLUGIN_ID)}].controller;
       const e = p.settings.endpoints.find((x) => x.provider === "apple-shortcuts");
       return e ? await p.api.modelList(e.id, { force: true }) : null;
     `);
@@ -694,7 +694,7 @@ async function main(): Promise<void> {
     // Aufruf an api.anthropic.com: Kosten und Schlüssel (Auftrag Welle 23).
     console.log("\nI · Claude API");
     await cdp.evaluate(`
-      const p = app.plugins.plugins[${q(PLUGIN_ID)}];
+      const p = app.plugins.plugins[${q(PLUGIN_ID)}].controller;
       for (const e of p.settings.endpoints) if (e.secretId) ${SECRET_WEG("e.secretId")}
       p.settings.endpoints = [];
       await p.saveSettings();
@@ -705,11 +705,11 @@ async function main(): Promise<void> {
       `Array.from(root.querySelectorAll("button")).find((b) => b.textContent.trim() === "Anthropic (Claude API)")`,
     ));
     const claudeRow = await pollUntil<{ ok: boolean }>(cdp, `
-      const p = app.plugins.plugins[${q(PLUGIN_ID)}];
+      const p = app.plugins.plugins[${q(PLUGIN_ID)}].controller;
       return p.settings.endpoints.some((e) => e.provider === "anthropic") ? { ok: true } : null;
     `, 8000, 300);
     const claudeEp = await cdp.evaluate<{ id: string; url: string; provider: string; transport: string; backend: string; caps: string[] } | null>(`
-      const e = app.plugins.plugins[${q(PLUGIN_ID)}].settings.endpoints.find((x) => x.provider === "anthropic");
+      const e = app.plugins.plugins[${q(PLUGIN_ID)}].controller.settings.endpoints.find((x) => x.provider === "anthropic");
       return e ? { id: e.id, url: e.url, provider: e.provider, transport: e.transport, backend: e.backend, caps: [...e.capabilities].sort() } : null;
     `);
     activeSecretId = claudeEp ? `${PLUGIN_ID}-${claudeEp.id}` : activeSecretId;
@@ -737,7 +737,7 @@ async function main(): Promise<void> {
     claudeStub = await startLlmStub({ anbieter: "anthropic", schluessel: "sk-ant-smoke", models: [{ id: "claude-haiku-5-5", max_input_tokens: 200000, max_tokens: 64000 }, { id: "claude-sonnet-5-5", max_input_tokens: null }] });
     // Die Zeile zeigt auf den Stub (die Vorlage trägt den echten Host, der hier nie angefragt wird), Token über die Oberfläche.
     await cdp.evaluate(`
-      const p = app.plugins.plugins[${q(PLUGIN_ID)}];
+      const p = app.plugins.plugins[${q(PLUGIN_ID)}].controller;
       const e = p.settings.endpoints.find((x) => x.id === ${q(claudeEp.id)});
       e.url = ${q(claudeStub.url)};
       await p.saveSettings();
@@ -754,7 +754,7 @@ async function main(): Promise<void> {
       return { ok: true };
     `);
     await pollUntil<{ ok: boolean }>(cdp, `
-      const e = app.plugins.plugins[${q(PLUGIN_ID)}].settings.endpoints.find((x) => x.id === ${q(claudeEp.id)});
+      const e = app.plugins.plugins[${q(PLUGIN_ID)}].controller.settings.endpoints.find((x) => x.id === ${q(claudeEp.id)});
       return e && e.secretId ? { ok: true } : null;
     `, 8000, 300);
     settings = await reopenSettings(cdp, port, settings);
@@ -789,7 +789,7 @@ async function main(): Promise<void> {
     // Das zweite Modell trägt `max_input_tokens: null` (die API nennt dann keine Zahl): die Zeile bleibt leer wie vorher.
     const ctxText = async (modell: string): Promise<{ t: string } | null> => {
       await cdp.evaluate(`
-        const p = app.plugins.plugins[${q(PLUGIN_ID)}];
+        const p = app.plugins.plugins[${q(PLUGIN_ID)}].controller;
         const e = p.settings.endpoints.find((x) => x.id === ${q(claudeEp.id)});
         e.model = ${q(modell)};
         await p.saveSettings();
@@ -821,7 +821,7 @@ async function main(): Promise<void> {
     // I3 — falscher Schlüssel: der Stub antwortet 401 authentication_error, die Zeile sagt es in Worten.
     await cdp.evaluate(`
       app.secretStorage.setSecret(${q(`${PLUGIN_ID}-${claudeEp.id}`)}, "falsch");
-      app.plugins.plugins[${q(PLUGIN_ID)}].handle.invalidateUrl(${q(claudeStub.url)});
+      app.plugins.plugins[${q(PLUGIN_ID)}].controller.handle.invalidateUrl(${q(claudeStub.url)});
       return true;
     `);
     settings = await reopenSettings(cdp, port, settings);
@@ -842,7 +842,7 @@ async function main(): Promise<void> {
     const mNoList = await startLlmStub({ models: [] });
     const mList = await startLlmStub({ models: ["zeta", "alpha"] });
     const modelListe = await cdp.evaluate<{ down: unknown; noList: unknown; list: unknown; modelsDown: unknown; modelsNoList: unknown; unbekannt: unknown; vorhanden: boolean }>(`
-      const p = app.plugins.plugins[${q(PLUGIN_ID)}];
+      const p = app.plugins.plugins[${q(PLUGIN_ID)}].controller;
       p.settings.endpoints = [
         { id: "m-down", label: "M down", url: ${q(mDownUrl)}, provider: "openai", capabilities: ["chat"], enabled: true },
         { id: "m-nolist", label: "M nolist", url: ${q(mNoList.url)}, provider: "openai", capabilities: ["chat"], enabled: true },
@@ -878,7 +878,7 @@ async function main(): Promise<void> {
     // Übernehmen sperrt die Zeilen und baut sie neu; vorher sprang das Fenster und der Fokus ging verloren (Task „Fokus springt …“).
     await cdp.evaluate(`
       ${SECRET_WEG(q(`${PLUGIN_ID}-${claudeEp.id}`))}
-      const p = app.plugins.plugins[${q(PLUGIN_ID)}];
+      const p = app.plugins.plugins[${q(PLUGIN_ID)}].controller;
       p.settings.endpoints = [1, 2, 3, 4].map((n) => ({ id: "j" + n, label: "J" + n, url: "http://localhost:" + (1240 + n), provider: "openai", capabilities: ["chat"], enabled: true }));
       p.handle.reachability.clear();
       await p.saveSettings();
@@ -894,7 +894,7 @@ async function main(): Promise<void> {
     const klickKey = await clickReal(settings.cdp, keyJ);
     const scrollVor = await settings.cdp.evaluate<number>(`const sc = ${settings.el(`root.querySelector(".vertical-tab-content")`)}; return Math.round(sc ? sc.scrollTop : -1);`);
     const uebernommen = await pollUntil<{ ok: boolean }>(cdp, `
-      return app.plugins.plugins[${q(PLUGIN_ID)}].settings.endpoints[2].url === ${q(neueUrl)} ? { ok: true } : null;
+      return app.plugins.plugins[${q(PLUGIN_ID)}].controller.settings.endpoints[2].url === ${q(neueUrl)} ? { ok: true } : null;
     `, 8000, 300);
     await new Promise((r) => setTimeout(r, 2000));   // Neuaufbau nach dem Speichern und Verbinden
     const nach = await settings.cdp.evaluate<{ scroll: number; row: number; type: string | null; disabled: boolean | null; tag: string }>(`
@@ -924,7 +924,7 @@ async function main(): Promise<void> {
     await settings.cdp.evaluate(`const sc = ${settings.el(`root.querySelector(".vertical-tab-content")`)}; window.__sj = []; const t0 = performance.now(); sc.addEventListener("scroll", () => window.__sj.push([Math.round(performance.now() - t0), Math.round(sc.scrollTop)])); document.addEventListener("focusin", (e) => window.__sj.push([Math.round(performance.now() - t0), "focusin " + (e.target.getAttribute && e.target.getAttribute("aria-label") || e.target.tagName)]), true); return true;`);
     const klickDanebe = await clickReal(settings.cdp, namensText);
     const uebernommen2 = await pollUntil<{ ok: boolean }>(cdp, `
-      return app.plugins.plugins[${q(PLUGIN_ID)}].settings.endpoints[2].url === ${q(neueUrl2)} ? { ok: true } : null;
+      return app.plugins.plugins[${q(PLUGIN_ID)}].controller.settings.endpoints[2].url === ${q(neueUrl2)} ? { ok: true } : null;
     `, 8000, 300);
     await new Promise((r) => setTimeout(r, 2000));
     const nach2 = await settings.cdp.evaluate<{ scroll: number; max: number; row: number; tag: string }>(`
@@ -945,7 +945,7 @@ async function main(): Promise<void> {
     const kindStub = await startLlmStub({ models: [{ id: "smoke-chat", type: "llm" }, { id: "smoke-embed", type: "embedding" }], lmStudioV1: { capabilities: {} } });
     kindServer = { url: kindStub.url, stub: kindStub, close: () => kindStub.stop() };
     const kIds = await cdp.evaluate<{ chat: string; emb: string; dead: string }>(`
-      const p = app.plugins.plugins[${q(PLUGIN_ID)}];
+      const p = app.plugins.plugins[${q(PLUGIN_ID)}].controller;
       const mk = (label, url, model) => { const id = crypto.randomUUID(); p.settings.endpoints.push({ id, label, url, provider: "openai", capabilities: ["chat", "embedding"], enabled: true, model }); return id; };
       const ids = { chat: mk("gui-smoke K chat", ${q(kindStub.url)}, "smoke-chat"), emb: mk("gui-smoke K embed", ${q(kindStub.url)}, "smoke-embed"), dead: mk("gui-smoke K dead", "http://127.0.0.1:9", "smoke-chat") };
       await p.saveSettings();
@@ -973,7 +973,7 @@ async function main(): Promise<void> {
       JSON.stringify(kDead),
     );
     // K4/K5 — Bestandsbereinigung beim Start (Marke `migrations.embeddingOnChatModels`). Gegen denselben Fake-LM-Studio wie K1-K3.
-    const kState = `(() => { const p = app.plugins.plugins[${q(PLUGIN_ID)}]; const by = (id) => p.settings.endpoints.find((e) => e.id === id); return { marker: p.settings.migrations ? p.settings.migrations.embeddingOnChatModels === true : false, chat: by(${q(kIds.chat)}) ? by(${q(kIds.chat)}).capabilities : null, emb: by(${q(kIds.emb)}) ? by(${q(kIds.emb)}).capabilities : null, dead: Boolean(by(${q(kIds.dead)})) }; })()`;
+    const kState = `(() => { const p = app.plugins.plugins[${q(PLUGIN_ID)}].controller; const by = (id) => p.settings.endpoints.find((e) => e.id === id); return { marker: p.settings.migrations ? p.settings.migrations.embeddingOnChatModels === true : false, chat: by(${q(kIds.chat)}) ? by(${q(kIds.chat)}).capabilities : null, emb: by(${q(kIds.emb)}) ? by(${q(kIds.emb)}).capabilities : null, dead: Boolean(by(${q(kIds.dead)})) }; })()`;
     const kReload = `await app.plugins.disablePlugin(${q(PLUGIN_ID)}); await app.plugins.enablePlugin(${q(PLUGIN_ID)}); await new Promise((r) => setTimeout(r, 3000));`;
     const k4Vorher = await cdp.evaluate<{ marker: boolean; chat: string[] | null }>(`return ${kState};`);
     const k4Nachher = await cdp.evaluate<{ marker: boolean; chat: string[] | null }>(`${kReload} return ${kState};`);
@@ -984,7 +984,7 @@ async function main(): Promise<void> {
     );
     // Marke weg, den stummen Server (K3) entfernen: jetzt ist die Bereinigung vollständig und läuft.
     await cdp.evaluate(`
-      const p = app.plugins.plugins[${q(PLUGIN_ID)}];
+      const p = app.plugins.plugins[${q(PLUGIN_ID)}].controller;
       p.settings.endpoints = p.settings.endpoints.filter((e) => e.id !== ${q(kIds.dead)});
       delete p.settings.migrations;
       await p.saveSettings();

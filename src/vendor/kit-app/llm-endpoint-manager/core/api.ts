@@ -1,7 +1,8 @@
-import { createModelListCache } from "../vendor/kit/model-list-cache";
-import type { SecretStore } from "../vendor/kit/secrets";
-import type { EndpointConfig } from "../vendor/kit/endpoint_config";
-import { normalizeEndpoint } from "../vendor/kit/endpoint";
+// vendored from obsidian-kit@0.117.0, src/apps/llm-endpoint-manager/core/api.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+import { createModelListCache } from "../../../kit/model-list-cache";
+import type { SecretStore } from "../../../kit/secrets";
+import type { EndpointConfig } from "../../../kit/endpoint_config";
+import { normalizeEndpoint } from "../../../kit/endpoint";
 import { LLM_ENDPOINT_MANAGER_API_VERSION, type ApiEndpoint, type ApiError, type EndpointTransport, type ImportResult, type ManagerApi, type ModelListStatus, type ResolvedEndpoint } from "./api-types";
 import { byTransport } from "./list-ops";
 import { byCapability, importEndpoints } from "./list-ops";
@@ -88,7 +89,7 @@ export function createManagerApi(deps: ApiDeps): ManagerApiHandle {
       // Ein Endpunkt, den der Aufrufer nicht sprechen will (oder dessen Transport er nie angefordert hat), ist für ihn nicht da.
       if (!e || !materializable(e, opts?.transports)) return { error: "not-found" };
       const m = materialize(e, token);
-      return "error" in m ? m : toResolved(m);
+      return await Promise.resolve("error" in m ? m : toResolved(m));
     },
     async modelList(id, opts) {
       const e = find(id);

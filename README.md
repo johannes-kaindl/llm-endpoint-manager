@@ -89,7 +89,7 @@ The manager keeps the endpoint list in the plugin's `data.json` — without toke
 
 Other plugins reach this plugin's API at `app.plugins.plugins["llm-endpoint-manager"].api`. **Read the API object fresh on every call — never cache it** — the plugin can be disabled at any time, in which case `app.plugins.plugins["llm-endpoint-manager"]` is `undefined`.
 
-The contract is vendored into `src/vendor/kit/endpoint-source.ts` (from `obsidian-kit`'s `endpoint-source` module, re-exported unchanged by `src/core/api-types.ts`) — see that file for the full `LlmEndpointManagerApi` interface (`version`, `list`, `get`, `resolve`, `materialize`, `models`, `importEndpoints`, `on`), the `ApiEndpoint`/`ResolvedEndpoint`/`ImportResult` shapes and the `ApiErrorCode` union. It also exports `LLM_ENDPOINT_MANAGER_PLUGIN_ID` (`"llm-endpoint-manager"`), the id this plugin registers itself under in `app.plugins.plugins[...]`.
+The contract is vendored into `src/vendor/kit/endpoint-source.ts` (from `obsidian-kit`'s `endpoint-source` module, re-exported unchanged by `src/vendor/kit-app/llm-endpoint-manager/core/api-types.ts`) — see that file for the full `LlmEndpointManagerApi` interface (`version`, `list`, `get`, `resolve`, `materialize`, `models`, `importEndpoints`, `on`), the `ApiEndpoint`/`ResolvedEndpoint`/`ImportResult` shapes and the `ApiErrorCode` union. It also exports `LLM_ENDPOINT_MANAGER_PLUGIN_ID` (`"llm-endpoint-manager"`), the id this plugin registers itself under in `app.plugins.plugins[...]`.
 
 - `Provider` is `"openai" | "ollama" | "a1111" | "comfy" | "apple-shortcuts" | "anthropic"`, `EndpointTransport` is `"http" | "shortcuts" | "anthropic"`, `Capability` is `"chat" | "embedding" | "vision" | "image"`.
 - **Errors are values, not exceptions.** Every method that can fail returns `ApiError` instead of throwing — callers check `"error" in result` rather than wrapping every call in `try/catch`.
@@ -106,7 +106,7 @@ The contract is vendored into `src/vendor/kit/endpoint-source.ts` (from `obsidia
 
 **Trust model.** Any installed plugin can call `resolve("chat")` and receive an endpoint together with its token, without asking you first. The `caller` name a plugin passes is self-declared and not verified; the "Consumers" list in the settings only shows what plugins claim. Install plugins you trust, as you would for any plugin that can read your vault.
 
-**Tokens never cross the API.** `list()` and `get()` return an `ApiEndpoint` with a boolean `hasSecret` flag only — the token value itself is not part of that shape (`toApiEndpoint` in `src/core/api.ts` builds the object field by field and never touches `secretId`/`apiKey`). Only `resolve()` and `materialize()` hand back a `ResolvedEndpoint` whose `config` carries the token — and only to a caller that explicitly asked to send a request to that endpoint, at the moment it needs it, never as part of a listing.
+**Tokens never cross the API.** `list()` and `get()` return an `ApiEndpoint` with a boolean `hasSecret` flag only — the token value itself is not part of that shape (`toApiEndpoint` in `src/vendor/kit-app/llm-endpoint-manager/core/api.ts` builds the object field by field and never touches `secretId`/`apiKey`). Only `resolve()` and `materialize()` hand back a `ResolvedEndpoint` whose `config` carries the token — and only to a caller that explicitly asked to send a request to that endpoint, at the moment it needs it, never as part of a listing.
 
 ## Contributing
 

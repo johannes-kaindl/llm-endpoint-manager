@@ -97,7 +97,7 @@ const ENDPOINTS = [
 
 async function setState(ws: Cdp): Promise<void> {
   await ws.evaluate(`
-    const p = app.plugins.plugins[${q(PLUGIN_ID)}];
+    const p = app.plugins.plugins[${q(PLUGIN_ID)}].controller;
     if (!p) throw new Error("Plugin nicht geladen");
     p.settings.endpoints = ${q(ENDPOINTS)};
     app.secretStorage.setSecret(${q(`${PLUGIN_ID}-demo-office`)}, ${q(DEMO_TOKEN)});
@@ -111,7 +111,7 @@ async function setState(ws: Cdp): Promise<void> {
 
 async function cleanup(ws: Cdp): Promise<void> {
   await ws.evaluate(`
-    const p = app.plugins.plugins[${q(PLUGIN_ID)}];
+    const p = app.plugins.plugins[${q(PLUGIN_ID)}]?.controller;
     if (p) { p.settings.endpoints = []; await p.saveSettings(); }
     ${SECRET_WEG(q(`${PLUGIN_ID}-demo-office`))}
     return true;

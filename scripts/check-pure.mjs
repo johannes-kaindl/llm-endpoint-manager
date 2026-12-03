@@ -1,10 +1,10 @@
-// src/core darf `obsidian` nicht importieren (PROF-OBS-03/04).
+// Der Kern der Kit-App darf `obsidian` nicht importieren (PROF-OBS-03/04).
 // Bewusst ein Script und kein grep-Einzeiler: grep in package.json erfasst nur eine
 // Anfuehrungszeichen-Variante und laesst die andere still durch.
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
-const ROOT = "src/core";
+const ROOT = "src/vendor/kit-app/llm-endpoint-manager/core";
 const FORBIDDEN = /(?:from|import)\s*\(?\s*["']obsidian(\/[^"']*)?["']/;
 
 // Git trackt keine leeren Verzeichnisse — ein frischer Klon eines Repos, dessen src/core
@@ -29,7 +29,7 @@ if (files.length === 0) {
 const offenders = files.filter((f) => FORBIDDEN.test(readFileSync(f, "utf8")));
 
 if (offenders.length > 0) {
-  console.error("src/core darf obsidian nicht importieren:");
+  console.error(`${ROOT} darf obsidian nicht importieren:`);
   for (const f of offenders) console.error(`  ${f}`);
   process.exit(1);
 }

@@ -4,6 +4,12 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Changed
+
+- The plugin's code now lives in the shared Kit as one app and is only vendored here; the public plugin API v1 is unchanged. Nothing you configured is lost.
+- Endpoint rows of the Claude API now send the extra header `anthropic-dangerous-direct-browser-access: true` when asking for the model's context length, like the chat transport already does.
+- Kit pins move to obsidian-kit 0.117.0 (code-kit stays at 0.97.0).
+
 ## [0.12.0] — 2026-12-02
 
 ### Changed

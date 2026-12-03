@@ -1,12 +1,14 @@
+// vendored from obsidian-kit@0.117.0, src/apps/llm-endpoint-manager/obsidian/http.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // uebernommen aus lingotuner/src/obsidian/http.ts (probeEndpoint/listModels/clientFor), 2026-09-13 — Abweichung: Pfad und Modell-Extraktion je Provider
 import { Platform } from "obsidian";
-import { classifyEndpointStatus, type EndpointStatus } from "../vendor/kit/endpoint_diagnostics";
-import { normalizeEndpoint } from "../vendor/kit/endpoint";
-import { authHeaders, type EndpointConfig } from "../vendor/kit/endpoint_config";
-import { ANTHROPIC_VERSION } from "../vendor/kit/anthropic-wire";
-import { requestWithTimeout } from "../vendor/kit-obsidian/request";
-import { fetchModelKind, parseModelKind, probeBaseUrl, type CapabilityFetch, type ModelKind } from "../vendor/kit/capabilities";
-import { fetchModelContext, type ModelContext } from "../vendor/kit/model-context";
+import { classifyEndpointStatus, type EndpointStatus } from "../../../kit/endpoint_diagnostics";
+import { normalizeEndpoint } from "../../../kit/endpoint";
+import { authHeaders, type EndpointConfig } from "../../../kit/endpoint_config";
+import { ANTHROPIC_VERSION } from "../../../kit/anthropic-wire";
+import { requestWithTimeout } from "../../../kit-obsidian/request";
+import { fetchModelKind, parseModelKind, probeBaseUrl, type CapabilityFetch, type ModelKind } from "../../../kit/capabilities";
+import type { ModelContext } from "../../../kit/model-context";
+import { fetchEndpointContext } from "../../../kit-obsidian/backend-probe";
 import { providerProbe } from "../core/provider";
 import type { Provider } from "../core/model";
 
@@ -105,23 +107,13 @@ export function clientFor(cfg: EndpointConfig, provider: Provider, configured: r
   return { probe: () => probeStatus(cfg, provider), listModels: () => listModels(cfg, provider, PROBE_TIMEOUT_MS, configured) };
 }
 
-/** Kontextlänge des Zeilen-Modells (Kit `fetchModelContext`: LM Studio, dann Ollama; wirft nie, `null` =
- *  der Server nennt keine Zahl). Nur für HTTP-Zeilen, die ein Chat-Modell tragen können: Kurzbefehl-,
- *  A1111- und ComfyUI-Zeilen haben keinen Kontext-Endpunkt und bekommen keine Anfrage. Der Schlüssel der
- *  Zeile geht mit, sonst bleibt ein geschützter Server still bei `null`.
- *  Claude-Zeilen (`provider: "anthropic"`) fragen den Zweig des Kits: genau ein `GET /v1/models?limit=1000`, Fenster aus
- *  `max_input_tokens`. Die Kopfzeilen kommen aus `probeHeaders` (`x-api-key` statt `Bearer`, sonst 401 und still `null`);
- *  der Kit-Zweig sendet selbst nur `anthropic-version`. Die Transport-Wahl folgt dem Anbieter der Zeile, nicht der URL
- *  (ein Gateway verdeckt den Host). Nennt die Liste keine Zahl, bleibt die Zeile leer wie vorher. */
+/** Kontextlänge des Zeilen-Modells (Kit `fetchEndpointContext`: LM Studio, dann Ollama; wirft nie, `null` = der Server nennt keine Zahl). Nur für HTTP-Zeilen,
+ *  die ein Chat-Modell tragen können: Kurzbefehl-, A1111- und ComfyUI-Zeilen haben keinen Kontext-Endpunkt und bekommen keine Anfrage. Der Schlüssel der Zeile
+ *  geht mit (`Authorization: Bearer`, bei Claude `x-api-key`; dort genau ein `GET /v1/models?limit=1000`, Fenster aus `max_input_tokens`), sonst bleibt ein geschützter
+ *  Server still bei `null`. Die Transport-Wahl folgt dem Anbieter der Zeile, nicht der URL (ein Gateway verdeckt den Host). Der Transport ist der eigene mit 5-s-Frist (`capabilityFetch`). */
 export function loadModelContext(cfg: EndpointConfig, provider: Provider): Promise<ModelContext | null> {
   if (provider !== "openai" && provider !== "ollama" && provider !== "anthropic") return Promise.resolve(null);
-  const auth = provider === "anthropic" ? probeHeaders(cfg, provider) : authHeaders(cfg.apiKey);
-  return fetchModelContext(
-    (req) => capabilityFetch({ ...req, headers: { ...auth, ...(req.headers ?? {}) } }),
-    normalizeEndpoint(cfg.url),
-    cfg.model?.trim() ?? "",
-    { timers: window, ...(provider === "anthropic" ? { provider: "anthropic" as const } : {}) },
-  );
+  return fetchEndpointContext(cfg.url, cfg.model ?? "", cfg.apiKey, { fetch: capabilityFetch, ...(provider === "anthropic" ? { provider: "anthropic" as const } : {}) });
 }
 
 /** Modelltyp des Zeilen-Modells (Kit `fetchModelKind`: Ollama, dann LM Studio v1, dann v0; wirft nie, `unknown` = der Server sagt es nicht).

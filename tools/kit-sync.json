@@ -1,7 +1,7 @@
 {
   "sources": {
     "obsidian-kit": {
-      "ref": "0.116.0"
+      "ref": "0.117.0"
     },
     "code-kit": {
       "ref": "0.97.0"
@@ -51,7 +51,8 @@
         "error-message",
         "redact",
         "num",
-        "regexp-escape"
+        "regexp-escape",
+        "backend-probe"
       ]
     },
     {
@@ -65,7 +66,8 @@
         "folder-suggest",
         "help-setting",
         "shortcuts-bridge",
-        "clock"
+        "clock",
+        "keep-view"
       ]
     },
     {
@@ -75,7 +77,8 @@
       "modules": [
         "secrets",
         "request",
-        "plugin-language"
+        "plugin-language",
+        "backend-probe"
       ],
       "rewrite": [
         [
@@ -110,7 +113,83 @@
       "source": "obsidian-kit",
       "from": "src/testing",
       "modules": [
-        "obsidian-mock"
+        "obsidian-mock",
+        "kit-css"
+      ]
+    },
+    {
+      "dir": "src/vendor/kit-app/llm-endpoint-manager",
+      "source": "obsidian-kit",
+      "from": "src/apps/llm-endpoint-manager",
+      "modules": [
+        "index",
+        "strings",
+        "css"
+      ],
+      "rewrite": [
+        [
+          "../../obsidian/",
+          "../../kit-obsidian/"
+        ],
+        [
+          "../../vendor/code-kit/pure/",
+          "../../kit/"
+        ]
+      ]
+    },
+    {
+      "dir": "src/vendor/kit-app/llm-endpoint-manager/core",
+      "vendorJson": "src/vendor/kit-app/llm-endpoint-manager",
+      "source": "obsidian-kit",
+      "from": "src/apps/llm-endpoint-manager/core",
+      "modules": [
+        "api-types",
+        "api",
+        "embedding-check",
+        "list-ops",
+        "model-rows",
+        "model",
+        "provider",
+        "reachability"
+      ],
+      "rewrite": [
+        [
+          "../../../vendor/code-kit/pure/",
+          "../../../kit/"
+        ],
+        [
+          "../../../pure/",
+          "../../../kit/"
+        ],
+        [
+          "../../../obsidian/",
+          "../../../kit-obsidian/"
+        ]
+      ]
+    },
+    {
+      "dir": "src/vendor/kit-app/llm-endpoint-manager/obsidian",
+      "vendorJson": "src/vendor/kit-app/llm-endpoint-manager",
+      "source": "obsidian-kit",
+      "from": "src/apps/llm-endpoint-manager/obsidian",
+      "modules": [
+        "controller",
+        "http",
+        "settings-tab"
+      ],
+      "rewrite": [
+        [
+          "../../../vendor/code-kit/pure/",
+          "../../../kit/"
+        ],
+        [
+          "../../../pure/",
+          "../../../kit/"
+        ],
+        [
+          "../../../obsidian/",
+          "../../../kit-obsidian/"
+        ]
       ]
     }
   ]
