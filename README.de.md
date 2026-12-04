@@ -52,7 +52,7 @@ cd llm-endpoint-manager && npm install && npm run build
 
 ## Verwendung
 
-Das Plugin hat weder Befehle noch ein Ribbon-Icon; alles passiert unter **Einstellungen → LLM Endpoint Manager**.
+Das Plugin ergänzt nichts in der Befehlspalette und hat kein Ribbon-Icon; alles passiert unter **Einstellungen → LLM Endpoint Manager**. Für Skripte gibt es einige Befehle an der [Kommandozeile](#kommandozeile).
 
 1. Unter **Endpunkte** eine Adresse in das Feld **Endpunkt hinzufügen: http://localhost:1234** tippen und aus dem Feld herausklicken (Zeilen werden gespeichert, sobald ein Feld den Fokus verliert) — oder einen Preset-Knopf klicken (**LM Studio**, **Ollama**, **OpenAI-compatible cloud**, **Apple Intelligence (auf dem Gerät)**, **Anthropic (Claude API)**).
 2. **Protokoll** und **Fähigkeiten** der Zeile prüfen. Eine Zeile ohne Fähigkeit ist für jedes Plugin unsichtbar und zeigt eine Warnung.
@@ -74,6 +74,49 @@ Das Plugin hat weder Befehle noch ein Ribbon-Icon; alles passiert unter **Einste
 | Familie (je Modell) | Zu welcher Modellfamilie ein Modell gehört. | aus dem Namen vorgeschlagen |
 | Andere Schreibweise von (je Modell) | Modell-ID, die Plugins stattdessen senden. | leer |
 | Backend (je Endpunkt) | Server-Software; **Erkennen** füllt es aus. | nicht gesetzt |
+
+## Kommandozeile
+
+Das Plugin ergänzt Befehle an Obsidians Kommandozeile (sie muss in Obsidians allgemeinen Einstellungen eingeschaltet sein; die Schnittstelle gibt es ab Obsidian 1.12.2, dieses Plugin braucht ohnehin 1.15.1). Aufruf als `obsidian <befehl>`, gegen die laufende Desktop-App, Antworten auf Englisch. `vault=<Name>` steht **vor** dem Befehl und wählt den Vault; ohne die Angabe antwortet ein Vault, der nicht der Standard ist, mit `Error: Command … not found`. Für Skripte `format=json` anhängen und `ok` in der Antwort lesen: Der Exit-Code der CLI ist auch bei einem Fehler 0, ohne `format=json` ist ein Fehler eine Zeile, die mit `Error:` beginnt.
+
+| Befehl | Parameter | Wirkung |
+|---|---|---|
+| `llm-endpoint-manager:status` | | Nennt die Befehle; Zahl der Endpunkte und der aktiven, ob der Schlüsselbund geht, Tokens ohne Endpunkt und welche Plugins seit dem Start angefragt haben |
+| `llm-endpoint-manager:list` | `id=` (allein) oder `capability=`, `transports=`, `limit=` (Standard 50) | Liest die Endpunkte in der Reihenfolge der Priorität. Ohne `transports=` erscheinen alle, auch Claude und Apple Intelligence |
+| `llm-endpoint-manager:models` | `id=` (Pflicht), `force`, `limit=` (Standard 200) | Liest die Modell-Liste eines Endpunkts; aus dem Zwischenspeicher der Sitzung, außer mit `force` |
+| `llm-endpoint-manager:check` | `id=` (wahlweise) | Fragt jeden Endpunkt, auch ausgeschaltete, ob er antwortet; ohne `id=` nennt er auch den Endpunkt, den ein Plugin für Chat bekäme |
+| `llm-endpoint-manager:move-to-front` | `id=` (Pflicht), `dry-run` | Dasselbe wie **Zuerst verwenden**: ändert die Reihenfolge. Schreibt die Einstellungen des Plugins (`data.json`), keine Notiz |
+
+**Was die App verlässt.** Keine Antwort trägt ein Token. Aus einer Adresse fallen Zugangsdaten vor dem `@`, Abfrage, Anker und Pfadstücke über 24 Zeichen weg. Ein gespeichertes Token oder Zugangsdaten aus einer Adresse, die ein Server zurückschickt, werden maskiert, ebenso Texte, die wie ein Schlüssel aussehen; ein Token unter 8 Zeichen wird in so einem Echo nicht erkannt. `models` und `check` schicken das gespeicherte Token an den Server des Endpunkts, wie der Einstellungs-Tab, und laden kein Modell. `check` speichert nichts; `models` füllt den Modell-Zwischenspeicher der Sitzung.
+
+**Warten.** `models` und `check` warten auf die Server: Jede Anfrage hat eine Frist von 5 Sekunden, der Befehl wartet insgesamt höchstens 60 Sekunden und endet dann mit einem Fehler. Token setzen sowie Endpunkte anlegen, einlesen oder entfernen bleibt in der App.
+
+Die Beispiele stammen aus einem Testlauf gegen einen Platzhalter-Dienst mit erfundenen Endpunkten:
+
+```text
+$ obsidian llm-endpoint-manager:list
+6 endpoints, in the order of priority.
+1. Alpha Dead [dead] http://127.0.0.1:1 (openai; chat; on; no token)
+2. Beta [beta] http://127.0.0.1:58815/beta (openai; chat, vision; on; no token; model stand-in-writer)
+3. 127.0.0.1:1 [gamma] http://127.0.0.1:1/gamma (openai; chat; off; no token)
+4. Delta [delta] http://127.0.0.1:58815/delta (anthropic; chat; on; token missing from the keychain)
+5. Slow [slow] http://127.0.0.1:58815/slow (openai; embedding; on; no token)
+6. Toggle [toggle] http://127.0.0.1:58815/toggle (openai; image; on; no token)
+```
+
+Die gespeicherte Adresse der dritten Zeile trug Zugangsdaten und eine Abfrage; beides wird nicht gezeigt.
+
+```text
+$ obsidian llm-endpoint-manager:check id=beta
+Beta [beta] answered.
+2. Beta [beta] http://127.0.0.1:58815/beta reachable: Connected
+
+$ obsidian llm-endpoint-manager:move-to-front id=beta dry-run format=json
+{"contract":1,"ok":true,"command":"llm-endpoint-manager:move-to-front","effect":"none","paths":[],"dry_run":true,"planned":{"effect":"changed","paths":[]},"state_only":true,"data":{"id":"beta","label":"Beta","from_position":2,"to_position":1,"order":["beta","dead","gamma","delta","slow","toggle"]}}
+
+$ obsidian llm-endpoint-manager:models id=gamma format=json
+{"contract":1,"ok":false,"command":"llm-endpoint-manager:models","error":{"code":"refused","message":"the endpoint is switched off","hint":"Switch it on in the settings of the plugin."}}
+```
 
 ## Funktionsweise
 
