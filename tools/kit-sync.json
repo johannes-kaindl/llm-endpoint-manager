@@ -1,10 +1,10 @@
 {
   "sources": {
     "obsidian-kit": {
-      "ref": "0.117.0"
+      "ref": "f44af9bb27e412ccecd30d6196da544d2718b6df"
     },
     "code-kit": {
-      "ref": "0.97.0"
+      "ref": "0.103.0"
     }
   },
   "targets": [
@@ -52,7 +52,8 @@
         "redact",
         "num",
         "regexp-escape",
-        "backend-probe"
+        "backend-probe",
+        "cli-contract"
       ]
     },
     {
@@ -78,7 +79,8 @@
         "secrets",
         "request",
         "plugin-language",
-        "backend-probe"
+        "backend-probe",
+        "cli-actions"
       ],
       "rewrite": [
         [
@@ -145,6 +147,7 @@
       "modules": [
         "api-types",
         "api",
+        "cli-view",
         "embedding-check",
         "list-ops",
         "model-rows",
@@ -173,6 +176,7 @@
       "source": "obsidian-kit",
       "from": "src/apps/llm-endpoint-manager/obsidian",
       "modules": [
+        "cli",
         "controller",
         "http",
         "settings-tab"

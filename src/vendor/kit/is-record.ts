@@ -1,4 +1,4 @@
-// vendored from code-kit@0.97.0, src/ts/pure/is-record.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.103.0, src/ts/pure/is-record.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Is a value an object you may read fields from? Two predicates, one question each:
  *
  *  - **`isRecord(v)` — the wide one, the default.** `typeof v === "object"`, not `null`, not an array. It judges the output of `JSON.parse`, a settings file,

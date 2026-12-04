@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.117.0, src/testing/obsidian-mock.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.122.0, src/testing/obsidian-mock.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Self-contained Obsidian test double for obsidian-kit.
 // - Zero external imports (NOT from "obsidian", NOT from "vitest").
 // - Consumed via vitest `resolve.alias` as a drop-in for `import ... from "obsidian"`,
@@ -473,6 +473,14 @@ export class Plugin {
   addChild<T>(child: T): T { return child; }
   load(): void {}
   unload(): void {}
+  /** CLI-Handler nach Befehlsname (`registerCliHandler`, Obsidian ≥ 1.12.2). Ein Test ruft sie mit {@link runCli} auf. Wer eine App ohne
+   *  die API nachstellt (unter 1.12.2), setzt die Methode am Exemplar auf `undefined`. */
+  cliHandlers: Record<string, { description: string; flags: Record<string, { value?: string; description: string; required?: boolean }> | null; handler: (params: Record<string, string>) => string | Promise<string> }> = {};
+  /** Wie Obsidian: ein schon angemeldeter Befehlsname wirft, im gemessenen Wortlaut (Obsidian 1.16.0, Linie cli-shell 2026-12-04). */
+  registerCliHandler(command: string, description: string, flags: any, handler: any): void {
+    if (Object.prototype.hasOwnProperty.call(this.cliHandlers, command)) throw new Error(`Command "${command}" is already registered as a handler.`);
+    this.cliHandlers[command] = { description, flags: flags ?? null, handler };
+  }
   __protocolHandlers: Record<string, (params: Record<string, string>) => void> = {};
   registerObsidianProtocolHandler(action: string, handler: (params: Record<string, string>) => any): void {
     this.__protocolHandlers[action] = handler;
@@ -981,6 +989,25 @@ export class MockSheet {
   replaceSync(css: string): void { this.css = css; }
 }
 
+/** Ruft einen über `registerCliHandler` angemeldeten Befehl auf, wie es das CLI tut: Parameter als Text, ein Schalter als `"true"`.
+ *  Wirft, wenn der Befehl nicht angemeldet ist, und nennt die angemeldeten (ein Tippfehler im Test soll nicht wie eine leere Antwort aussehen).
+ *  Wie das echte CLI (gemessen an Obsidian 1.16.0): Fehlt ein Parameter, den die Anmeldung als Pflicht gemeldet hat, antwortet das CLI selbst
+ *  mit zwei Zeilen und ruft den Handler nicht (`Error: Missing required parameter: …` und `Usage: …`), auch mit `format=json`. */
+export async function runCli(plugin: any, command: string, params: Record<string, string> = {}): Promise<string> {
+  type Flags = Record<string, { value?: string; required?: boolean }> | null;
+  const handlers: Record<string, { flags?: Flags; handler: (p: Record<string, string>) => string | Promise<string> }> = plugin?.cliHandlers ?? {};
+  const entry = Object.prototype.hasOwnProperty.call(handlers, command) ? handlers[command] : undefined;
+  if (entry === undefined) throw new Error(`runCli: "${command}" ist nicht angemeldet (angemeldet: ${Object.keys(handlers).join(", ") || "nichts"})`);
+  const flags = Object.entries(entry.flags ?? {});
+  const shown = (name: string, value?: string): string => (value === undefined ? name : `${name}=${value}`);
+  const missing = flags.find(([name, f]) => f.required === true && !Object.prototype.hasOwnProperty.call(params, name));
+  if (missing !== undefined) {
+    const usage = flags.map(([name, f]) => (f.required === true ? shown(name, f.value) : `[${shown(name, f.value)}]`)).join(" ");
+    return `Error: Missing required parameter: ${shown(missing[0], missing[1].value)}\nUsage: ${command}${usage === "" ? "" : ` ${usage}`}`;
+  }
+  return await entry.handler({ ...params });
+}
+
 export function makeFakeApp(): any {
   // Der Workspace haelt eine Selbstreferenz, damit `iterateAllLeaves` ueber die vom Test
   // registrierten Leaves laufen kann (`workspace.__leaves`).
@@ -1014,6 +1041,8 @@ export function makeFakeApp(): any {
       },
       getName: fn().mockReturnValue("mock-vault"),
       getAbstractFileByPath: fn().mockReturnValue(null),
+      /** Die Wurzel des Vaults, je App ein Exemplar (`isRoot()` ist wahr). */
+      getRoot: fn().mockReturnValue(new TFolder("/")),
       getFiles: fn().mockReturnValue([]),
       getMarkdownFiles: fn().mockReturnValue([]),
       getAllFolders: fn().mockReturnValue([]),

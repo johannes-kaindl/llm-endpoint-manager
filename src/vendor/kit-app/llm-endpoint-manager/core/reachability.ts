@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.117.0, src/apps/llm-endpoint-manager/core/reachability.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.122.0, src/apps/llm-endpoint-manager/core/reachability.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { normalizeEndpoint } from "../../../kit/endpoint";
 import type { EndpointConfig } from "../../../kit/endpoint_config";
 import type { Capability, EndpointTransport, ManagedEndpoint } from "./model";
@@ -95,8 +95,23 @@ export async function resolveFirst(
 }
 
 /** Welcher Eintrag bekäme `resolve(cap)` gerade? Dieselbe Auswahl wie `resolveFirst`, aber ohne Probe:
- *  Erreichbarkeit kommt aus `known` (unbekannt zählt wie nicht erreichbar). Gibt die normalisierte URL
- *  zurück, damit die Endpunkt-Liste ihre Zeilen damit vergleichen kann. */
+ *  Erreichbarkeit kommt aus `known` (unbekannt zählt wie nicht erreichbar). */
+export function firstActive(
+  eps: ManagedEndpoint[],
+  cap: Capability,
+  known: (url: string) => boolean | undefined,
+  token: (secretId: string) => string | null,
+  transports?: EndpointTransport[],
+): ManagedEndpoint | null {
+  for (const ep of eps) {
+    if (!ep.enabled || !ep.capabilities.includes(cap) || !autoResolvable(ep, transports)) continue;
+    if ("error" in materialize(ep, token)) continue;
+    if (known(normalizeEndpoint(ep.url)) === true) return ep;
+  }
+  return null;
+}
+
+/** Wie `firstActive`, gibt aber die normalisierte URL zurück, damit die Endpunkt-Liste ihre Zeilen damit vergleichen kann. */
 export function firstActiveUrl(
   eps: ManagedEndpoint[],
   cap: Capability,
@@ -104,11 +119,6 @@ export function firstActiveUrl(
   token: (secretId: string) => string | null,
   transports?: EndpointTransport[],
 ): string | null {
-  for (const ep of eps) {
-    if (!ep.enabled || !ep.capabilities.includes(cap) || !autoResolvable(ep, transports)) continue;
-    if ("error" in materialize(ep, token)) continue;
-    const url = normalizeEndpoint(ep.url);
-    if (known(url) === true) return url;
-  }
-  return null;
+  const ep = firstActive(eps, cap, known, token, transports);
+  return ep ? normalizeEndpoint(ep.url) : null;
 }

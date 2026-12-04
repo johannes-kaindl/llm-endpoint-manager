@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { findVendoredCss, missingKitCss } from "./vendor/kit/kit-css";
-import { makeFakeApp } from "./vendor/kit/obsidian-mock";
+import { makeFakeApp, runCli } from "./vendor/kit/obsidian-mock";
+import { validateCliEnvelope, validateCliStatus } from "../src/vendor/kit/cli-contract";
 import { isLlmEndpointManagerApi, type LlmEndpointManagerApi } from "../src/vendor/kit/endpoint-source";
 import LlmEndpointManagerPlugin from "../src/main";
 
@@ -21,6 +22,26 @@ describe("LlmEndpointManagerPlugin (Verdrahtung)", () => {
     expect((plugin as unknown as { settingTabs: unknown[] }).settingTabs).toHaveLength(1);
     await plugin.controller.saveSettings();
     expect(JSON.stringify(saved.at(-1))).not.toContain("leak");
+  });
+  it("meldet die Befehle am Obsidian-CLI ohne Mangel an, und jede Aktion antwortet im Vertrag ohne Token", async () => {
+    vi.stubGlobal("window", { setTimeout, clearTimeout });
+    const id = "llm-endpoint-manager";
+    const app = makeFakeApp();
+    app.secretStorage.setSecret(`${id}-a`, "placeholder-token-0001");
+    const plugin = new LlmEndpointManagerPlugin(app as never, { id, name: "x", version: "0.0.1", minAppVersion: "1.15.1" } as never);
+    (plugin as unknown as { loadData: () => Promise<unknown> }).loadData = () => Promise.resolve({ endpoints: [{ id: "a", url: "http://a.test:1", secretId: `${id}-a` }, { id: "b", url: "http://b.test:2" }], migrations: { embeddingOnChatModels: true } });
+    await plugin.onload();
+    expect(plugin.controller.cli.defects).toEqual([]);
+    expect(plugin.controller.cli.commands).toEqual(["status", "list", "models", "check", "move-to-front"].map((a) => `${id}:${a}`));
+    const calls: [string, Record<string, string>][] = [["status", {}], ["list", {}], ["models", { id: "a" }], ["check", {}], ["move-to-front", { id: "b", "dry-run": "true" }]];
+    for (const [action, params] of calls) {
+      const raw = await runCli(plugin as never, `${id}:${action}`, { ...params, format: "json" });
+      expect(raw, action).not.toContain("placeholder-token-0001");
+      const env: unknown = JSON.parse(raw);
+      expect(validateCliEnvelope(env), action).toEqual([]);
+      if (action === "status") expect(validateCliStatus(env)).toEqual([]);
+    }
+    vi.unstubAllGlobals();
   });
   it("styles.css trägt jede vendorte Stylesheet-Konstante des Kits", () => {
     expect(findVendoredCss("src/vendor").map((v) => v.name)).toContain("LLM_ENDPOINT_MANAGER_CSS");

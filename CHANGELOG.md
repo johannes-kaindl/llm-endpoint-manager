@@ -4,11 +4,15 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- Commands for the official Obsidian command line (needs Obsidian 1.12.2 or newer): `llm-endpoint-manager:status`, `:list`, `:models`, `:check` and `:move-to-front`. No answer carries a token, and credentials, query strings and long path parts of an address are left out. Setting a token and importing endpoints stay in the app.
+
 ### Changed
 
 - The plugin's code now lives in the shared Kit as one app and is only vendored here; the public plugin API v1 is unchanged. Nothing you configured is lost.
 - Endpoint rows of the Claude API now send the extra header `anthropic-dangerous-direct-browser-access: true` when asking for the model's context length, like the chat transport already does.
-- Kit pins move to obsidian-kit 0.117.0 (code-kit stays at 0.97.0).
+- Kit pins move to obsidian-kit 0.122.0 plus the command line change and to code-kit 0.103.0.
 
 ## [0.12.0] — 2026-12-02
 

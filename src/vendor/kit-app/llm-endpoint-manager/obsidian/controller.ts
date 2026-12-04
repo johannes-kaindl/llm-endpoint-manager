@@ -1,16 +1,19 @@
-// vendored from obsidian-kit@0.117.0, src/apps/llm-endpoint-manager/obsidian/controller.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.122.0, src/apps/llm-endpoint-manager/obsidian/controller.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { Notice, type App, type Plugin } from "obsidian";
 import { t } from "../../../kit/i18n";
 import { MemorySecretStore, type SecretStore } from "../../../kit/secrets";
 import { obsidianSecretStore, secretStorageAvailable } from "../../../kit-obsidian/secrets";
 import { createShortcutsBridge, type ShortcutsBridge } from "../../../kit-obsidian/shortcuts-bridge";
+import type { CliRegistration } from "../../../kit-obsidian/cli-actions";
 import { createManagerApi, type ManagerApiHandle } from "../core/api";
 import { LLM_ENDPOINT_MANAGER_PLUGIN_ID, type ManagerApi } from "../core/api-types";
 import { orphanSecretIds } from "../core/list-ops";
 import { configuredModelNames, loadSettings, newId, secretIdOf, toPersisted, type ManagedEndpoint, type ManagerSettings } from "../core/model";
+import { planMoveToFront } from "../core/cli-view";
 import { dropEmbeddingOnChatModels } from "../core/embedding-check";
 import { materialize } from "../core/reachability";
-import { PROBE_TIMEOUT_MS, listModels, loadLmStudioModelKind, probeReachable } from "./http";
+import { registerLlmEndpointManagerCli } from "./cli";
+import { PROBE_TIMEOUT_MS, clientFor, listModels, loadLmStudioModelKind, probeReachable } from "./http";
 import { LlmEndpointManagerSettingTab } from "./settings-tab";
 
 /** Das Plugin-Objekt trägt die öffentliche Schnittstelle als Eigenschaft `api`. */
@@ -24,6 +27,8 @@ export class EndpointManagerController {
   handle!: ManagerApiHandle;
   api!: ManagerApi;
   shortcutsBridge!: ShortcutsBridge;
+  /** Ergebnis der Anmeldung am Obsidian-CLI (`available: false` auf einer App ohne die API). */
+  cli!: CliRegistration;
 
   constructor(readonly plugin: ApiHostPlugin) {}
 
@@ -51,6 +56,7 @@ export class EndpointManagerController {
     this.api = this.handle.api;
     this.plugin.api = this.api;
     this.plugin.addSettingTab(new LlmEndpointManagerSettingTab(this.app, this.plugin, this));
+    this.cli = registerLlmEndpointManagerCli(this.plugin, this);
     // Bestand bereinigen, ohne den Start zu halten: erst wenn das Layout steht, dann im Hintergrund.
     this.app.workspace.onLayoutReady(() => { void this.dropEmbeddingOnChatModels(); });
   }
@@ -100,6 +106,30 @@ export class EndpointManagerController {
     if (target) target.secretId = sid;
     this.handle.invalidateUrl(ep.url);
     await this.saveSettings();
+  }
+
+  /** Der gespeicherte Endpunkt trägt nie ein `apiKey` (`toPersisted`); die Zeilen-Prüfung und die
+   *  Modell-Liste brauchen es aber, sonst antwortet ein Bearer-geschützter Server mit 401 und
+   *  die Zeile meldet „nicht erreichbar", obwohl der Token stimmt. Bewusst nicht `materialize()`:
+   *  das verwirft deaktivierte Einträge und Einträge ohne Token, die Zeile soll sie trotzdem prüfen. */
+  withToken(cfg: ManagedEndpoint): ManagedEndpoint {
+    const token = cfg.secretId ? this.secrets.get(cfg.secretId) : null;
+    return token ? { ...cfg, apiKey: token } : cfg;
+  }
+
+  /** Prüfung und Modell-Liste einer Zeile, wie der Einstellungs-Tab und `llm-endpoint-manager:check` sie fragen. */
+  clientOf(cfg: ManagedEndpoint): ReturnType<typeof clientFor> {
+    return clientFor(this.withToken(cfg), cfg.provider ?? "openai", configuredModelNames(cfg));
+  }
+
+  /** „Zuerst verwenden“ ohne die Liste des Tabs: speichern, dann die Erreichbarkeit neu fragen lassen (wie der Knopf). `false`, wenn nichts zu tun war. */
+  async moveToFront(id: string): Promise<boolean> {
+    const plan = planMoveToFront(this.settings.endpoints, id);
+    if (!plan || plan.index === 0) return false;
+    this.settings.endpoints = plan.next;
+    await this.saveSettings();
+    this.handle.reachability.clear();
+    return true;
   }
 
   async clearSecret(ep: ManagedEndpoint): Promise<void> {

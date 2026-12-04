@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.117.0, src/obsidian/keep-view.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.122.0, src/obsidian/keep-view.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Stelle halten, wenn eine Oberfläche neu gezeichnet wird (Einstellungs-Tab mit `update()` bei Floor 1.15.1, jede selbst gebaute Liste mit mehreren Zeilen in
  *  EINEM Block): Scrollposition des nächsten scrollenden Vorfahren und das Feld, in dem der Nutzer war, bleiben. Ohne das springt Obsidian nach dem Neuzeichnen auf
  *  das erste fokussierbare Element der Einstellung (app.js `fc`, Obsidian 1.15.1), am Telefon springt die Seite mit.

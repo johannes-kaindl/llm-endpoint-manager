@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.117.0, src/apps/llm-endpoint-manager/obsidian/settings-tab.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.122.0, src/apps/llm-endpoint-manager/obsidian/settings-tab.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { App, Notice, PluginSettingTab, Setting, type ButtonComponent, type Plugin, type SettingDefinitionItem } from "obsidian";
 import type { EndpointManagerController } from "./controller";
 import { createViewKeeper } from "../../../kit-obsidian/keep-view";
@@ -14,11 +14,11 @@ import { normalizeEndpoint } from "../../../kit/endpoint";
 import { BACKEND_IDS, BACKENDS, FAMILIES, FAMILY_IDS, MODEL_FAMILIES, type BackendId, type FamilyId } from "../../../kit/sampling-profiles";
 import { probeBaseUrl, probeEndpoint, type ModelKind } from "../../../kit/capabilities";
 import { embeddingVerdict, modelKindAskable } from "../core/embedding-check";
-import { CAPABILITIES, PROVIDERS, DEFAULT_SHORTCUT_NAME, DEFAULT_SHORTCUT_TIMEOUT_MS, configuredModelNames, labelFromUrl, newId, withProvider, type ManagedEndpoint, type Provider } from "../core/model";
+import { CAPABILITIES, PROVIDERS, DEFAULT_SHORTCUT_NAME, DEFAULT_SHORTCUT_TIMEOUT_MS, labelFromUrl, newId, withProvider, type ManagedEndpoint, type Provider } from "../core/model";
 import { modelRows, setModelMeta, type ModelRow } from "../core/model-rows";
 import { PRESETS, capabilitiesForProvider } from "../core/provider";
 import { firstActiveUrl, materialize } from "../core/reachability";
-import { clientFor, capabilityFetch, loadModelContext, loadModelKind } from "./http";
+import { capabilityFetch, loadModelContext, loadModelKind } from "./http";
 import type { ModelContext } from "../../../kit/model-context";
 
 type ItemDef = { name?: string; desc?: string; render?: (setting: Setting) => void };
@@ -126,15 +126,6 @@ export class LlmEndpointManagerSettingTab extends PluginSettingTab {
     };
   }
 
-  /** Der gespeicherte Endpunkt trägt nie ein `apiKey` (`toPersisted`); die Zeilen-Prüfung und die
-   *  Modell-Liste brauchen es aber, sonst antwortet ein Bearer-geschützter Server mit 401 und
-   *  die Zeile meldet „nicht erreichbar", obwohl der Token stimmt. Bewusst nicht `materialize()`:
-   *  das verwirft deaktivierte Einträge und Einträge ohne Token, die Zeile soll sie trotzdem prüfen. */
-  private withToken(cfg: ManagedEndpoint): ManagedEndpoint {
-    const token = cfg.secretId ? this.ctl.secrets.get(cfg.secretId) : null;
-    return token ? { ...cfg, apiKey: token } : cfg;
-  }
-
   private secretHook(): EndpointSecretHook<ManagedEndpoint> {
     return {
       available: this.ctl.keychain,
@@ -163,8 +154,8 @@ export class LlmEndpointManagerSettingTab extends PluginSettingTab {
   /** Client einer Zeile. Die Probe wartet auf die Proben aller Zeilen darüber und hält ihr Ergebnis fest:
    *  Erst dann weiß `active()`, ob eine frühere Zeile den Platz schon belegt (sonst markierte die schnellere
    *  Zeile weiter unten sich selbst, bevor die erste geantwortet hat). */
-  private rowClient(cfg: ManagedEndpoint): ReturnType<typeof clientFor> {
-    const base = clientFor(this.withToken(cfg), cfg.provider ?? "openai", configuredModelNames(cfg));
+  private rowClient(cfg: ManagedEndpoint): ReturnType<EndpointManagerController["clientOf"]> {
+    const base = this.ctl.clientOf(cfg);
     const key = normalizeEndpoint(cfg.url);
     return {
       ...base,
@@ -234,7 +225,7 @@ export class LlmEndpointManagerSettingTab extends PluginSettingTab {
         load: (cfg) => {
           const key = `${normalizeEndpoint(cfg.url)}\n${cfg.model?.trim() ?? ""}`;
           let hit = this.contextCache.get(key);
-          if (!hit) { hit = loadModelContext(this.withToken(cfg), cfg.provider ?? "openai"); this.contextCache.set(key, hit); }
+          if (!hit) { hit = loadModelContext(this.ctl.withToken(cfg), cfg.provider ?? "openai"); this.contextCache.set(key, hit); }
           return hit;
         },
         invalidate: (cfg) => {
@@ -482,7 +473,7 @@ export class LlmEndpointManagerSettingTab extends PluginSettingTab {
   /** `capabilityFetch` fragt nur `/api/config`, `/api/show`, `/api/v1/models`, `/api/v0/models`
    *  — reine GET/HEAD-artige Lesevorgänge, kein JIT-Load eines Modells (Auftragsregel 12). */
   private async detectBackend(cfg: ManagedEndpoint): Promise<void> {
-    const auth = authHeaders(this.withToken(cfg).apiKey);
+    const auth = authHeaders(this.ctl.withToken(cfg).apiKey);
     const r = await probeEndpoint((req) => capabilityFetch({ ...req, headers: { ...auth, ...req.headers } }), probeBaseUrl(cfg.url), cfg.model ?? "");
     if (r.backend === "unknown") { new Notice(t("backend.unknown")); return; }
     new Notice(t("backend.detected", BACKENDS[r.backend].label));
