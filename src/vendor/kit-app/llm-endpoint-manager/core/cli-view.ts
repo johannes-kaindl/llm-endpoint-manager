@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.122.0, src/apps/llm-endpoint-manager/core/cli-view.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.125.0, src/apps/llm-endpoint-manager/core/cli-view.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Was die Antworten am Obsidian-CLI von der Endpunkt-Liste zeigen, ohne `obsidian`: Adressen ohne Zugangsdaten, Einträge ohne Token, die neue
  *  Reihenfolge eines „Zuerst verwenden“. Kein Wert aus dem Schlüsselbund und keine Adresse mit Zugangsdaten verlässt die App über eine Antwort. */
 import { moveEndpointToFront } from "../../../kit/endpoint_config";

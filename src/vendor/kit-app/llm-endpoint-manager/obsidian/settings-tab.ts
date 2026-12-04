@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.122.0, src/apps/llm-endpoint-manager/obsidian/settings-tab.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.125.0, src/apps/llm-endpoint-manager/obsidian/settings-tab.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { App, Notice, PluginSettingTab, Setting, type ButtonComponent, type Plugin, type SettingDefinitionItem } from "obsidian";
 import type { EndpointManagerController } from "./controller";
 import { createViewKeeper } from "../../../kit-obsidian/keep-view";

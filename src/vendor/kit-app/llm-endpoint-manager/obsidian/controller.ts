@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.122.0, src/apps/llm-endpoint-manager/obsidian/controller.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.125.0, src/apps/llm-endpoint-manager/obsidian/controller.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { Notice, type App, type Plugin } from "obsidian";
 import { t } from "../../../kit/i18n";
 import { MemorySecretStore, type SecretStore } from "../../../kit/secrets";
