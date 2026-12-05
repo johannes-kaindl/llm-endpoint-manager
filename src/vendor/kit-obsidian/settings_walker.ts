@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.125.0, src/obsidian/settings_walker.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.131.0, src/obsidian/settings_walker.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // obsidian-kit/src/obsidian/settings_walker.ts
 //
 // Der Walker, der eine `SettingDefinitionItem[]`-Struktur mit der klassischen Setting-API zeichnet, und die Helfer zum Neuzeichnen eines Einstellungs-Tabs.
@@ -258,6 +258,15 @@ export function renderSettingDefinitions(
   function renderItem(parentEl: HTMLElement, item: SettingDefinitionItem): void {
     const visible = (item as { visible?: boolean | (() => boolean) }).visible;
     if (visible === false || (typeof visible === "function" && !visible())) return;
+
+    // Eine Unterseite (`type: "page"`) hat der klassische Weg nicht: Überschrift mit Beschreibung, darunter ihre Zeilen.
+    if ((item as { type?: string }).type === "page") {
+      const page = item as { name?: string; desc?: string; items?: SettingDefinitionItem[] };
+      const heading = new Setting(parentEl).setName(page.name ?? "").setHeading();
+      if (typeof page.desc === "string") heading.setDesc(page.desc);
+      for (const sub of page.items ?? []) renderItem(parentEl, sub);
+      return;
+    }
 
     if ((item as SettingDefinitionGroup).type === "group" || (item as { type?: string }).type === "list") {
       const group = item as SettingDefinitionGroup;

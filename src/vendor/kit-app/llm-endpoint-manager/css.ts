@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.125.0, src/apps/llm-endpoint-manager/css.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.131.0, src/apps/llm-endpoint-manager/css.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Das Stylesheet des Managers (Präfix `lem-` plus die Zusatzzeile `okit-ep-extra` der Endpunkt-Liste): nur Theme-Variablen, kein `!important`, kein `:has()`. Das Plugin setzt `styles.css` aus `ENDPOINT_LIST_CSS` und dieser Konstante zusammen (Store-Artefakt). */
 export const LLM_ENDPOINT_MANAGER_CSS = `/* Zusatzzeile je Endpunkt (Label, Protokoll, Fähigkeiten, aktiv) — okit-ep-extra kommt aus dem Kit. */
 .okit-ep-extra .setting-item { border: none; padding: 4px 0; }

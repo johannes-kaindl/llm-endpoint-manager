@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.125.0, src/apps/llm-endpoint-manager/obsidian/http.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.131.0, src/apps/llm-endpoint-manager/obsidian/http.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // uebernommen aus lingotuner/src/obsidian/http.ts (probeEndpoint/listModels/clientFor), 2026-09-13 — Abweichung: Pfad und Modell-Extraktion je Provider
 import { Platform } from "obsidian";
 import { classifyEndpointStatus, type EndpointStatus } from "../../../kit/endpoint_diagnostics";

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.125.0, src/apps/llm-endpoint-manager/core/api.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.131.0, src/apps/llm-endpoint-manager/core/api.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { createModelListCache } from "../../../kit/model-list-cache";
 import type { SecretStore } from "../../../kit/secrets";
 import type { EndpointConfig } from "../../../kit/endpoint_config";

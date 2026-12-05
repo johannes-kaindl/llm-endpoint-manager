@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.125.0, src/obsidian/cli-actions.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.131.0, src/obsidian/cli-actions.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** cli-actions — binds a plugin's actions to the Obsidian CLI (`Plugin.registerCliHandler`, Obsidian 1.12.2) under the contract of code-kit
  *  `pure/cli-contract`. A plugin describes its actions and hands them over once in `onload`; this module registers `<plugin-id>:status` and one
  *  command per action, checks what the CLI handed to the handler, resolves `path=`, `file=` and `folder=`, catches whatever the action throws
@@ -78,9 +78,9 @@
 
 import { TFile, TFolder, normalizePath, type App, type Plugin } from "obsidian";
 import {
-  CLI_PARAM, CliActionError, checkCliParams, cliAnswer, cliAnswerOptionsFor, cliCommandName, cliErrorAnswer, cliErrorOf, cliFailureExtra, cliGuard,
+  CLI_PARAM, CliActionError, checkCliParams, cliAnswer, cliAnswerOptionsFor, cliCommandName, cliErrorAnswer, cliErrorEnvelope, cliErrorOf, cliFailureExtra, cliGuard,
   cliGuardError, cliOkEnvelope, cliParamsFor, cliStatusOutcome, cliStatusSpec, validateCliActions, validateCliStatus,
-  type CliActionSpec, type CliFormat, type CliOutcome, type CliParamsCheck, type CliScope,
+  type CliActionSpec, type CliError, type CliErrorExtra, type CliFormat, type CliOutcome, type CliParamsCheck, type CliScope,
 } from "../kit/cli-contract";
 
 /** Keys the CLI itself puts into a handler's parameters and this module must not judge. Measured at Obsidian 1.16.0: it adds none. */
@@ -206,6 +206,18 @@ export function cliScopeFiles(app: App, target: CliTarget): TFile[] {
   return app.vault.getFiles().filter((f) => cliInScope(target, f.path));
 }
 
+/** `file`, if it is a Markdown note; else a `CliActionError` `usage`. */
+export function cliMarkdownFile(file: TFile): TFile {
+  if (file.extension === "md") return file;
+  throw new CliActionError("usage", `${file.path} is not a Markdown note`, "Give a note (.md).");
+}
+
+/** The one Markdown note an action works on. Throws a `CliActionError` `usage` when the call names none, a folder, or a file that is no note. */
+export function cliTargetNote(call: Pick<CliCall, "target">): TFile {
+  if (call.target?.kind !== "file") throw new CliActionError("usage", "this action needs one note", "Give path= or file=.");
+  return cliMarkdownFile(call.target.file);
+}
+
 /** How an answer names what it referred to: the path of the file, `folder <path>`, or `the whole vault`. */
 export function cliTargetLabel(target: CliTarget): string {
   if (target.kind === "all") return "the whole vault";
@@ -250,6 +262,18 @@ function describeDefects(id: unknown, actions: readonly CliAction[], hasState: b
   } catch (e) {
     return [`the action descriptions cannot be read: ${cliErrorOf(e).message}`];
   }
+}
+
+/** How an error leaves a handler. Under `created`, `changed` and `deleted` the contract asks for paths. A failed run that claims such an effect
+ *  and names none: a state-only action has no file to name, its envelope says `state_only`, as its successes do; any other action did not say
+ *  where it wrote, so the effect is `unknown`. */
+function errorAnswer(spec: CliActionSpec, command: string, error: CliError, format: CliFormat, extra: CliErrorExtra): string {
+  if (extra.effect === undefined || (extra.paths ?? []).length > 0) return cliErrorAnswer(command, error, format, extra);
+  if (spec.writes && spec.stateOnly === true) {
+    return format === "json" ? JSON.stringify({ ...cliErrorEnvelope(command, error, extra), state_only: true }) : cliErrorAnswer(command, error, format, extra);
+  }
+  const claimsWrite = extra.effect === "created" || extra.effect === "changed" || extra.effect === "deleted";
+  return cliErrorAnswer(command, error, format, claimsWrite ? { ...extra, effect: "unknown" } : extra);
 }
 
 /** A real run of an action that may not run: only its preview is called. Nothing to do is an ordinary `unchanged`; anything else leaves as
@@ -365,10 +389,10 @@ export function registerCliActions(plugin: Plugin, actions: readonly CliAction[]
       } catch (e) {
         const error = cliErrorOf(e);
         try {
-          return cliErrorAnswer(command, error, format, cliFailureExtra(spec, harmless, e));
+          return errorAnswer(spec, command, error, format, cliFailureExtra(spec, harmless, e));
         } catch {
           // what the error carried could not be written as JSON; the error itself always can
-          return cliErrorAnswer(command, error, format, spec.writes && !harmless && error.code === "failed" ? { effect: "unknown" } : {});
+          return errorAnswer(spec, command, error, format, spec.writes && !harmless && error.code === "failed" ? { effect: "unknown" } : {});
         }
       }
     };

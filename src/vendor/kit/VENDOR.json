@@ -1,11 +1,11 @@
 {
   "source": "obsidian-kit",
-  "version": "0.125.0",
-  "sha": "950c035",
-  "code_kit_version": "0.103.0",
+  "version": "0.131.0",
+  "sha": "69c04ad",
+  "code_kit_version": "0.109.0",
   "vendored": "endpoint-source.ts, endpoint-secret-hook.ts",
   "note": "Verbatim snapshot aus ZWEI Quellen (obsidian-kit + code-kit); welche Datei woher stammt, sagt ihr eigener Kopf. Never hand-edit. Pins in tools/kit-sync.json, re-vendor via tools/sync-kit.sh (zentrales kit-sync im Dach). version/sha gelten AUSSCHLIESSLICH fuer die unter \"vendored\" gelisteten Dateien. kit-obsidian/ siehe dortige VENDOR.json.",
-  "code_kit_sha": "d268922",
+  "code_kit_sha": "1fd53dc",
   "code_kit_vendored": "anthropic-wire.ts, endpoint.ts, endpoint_config.ts, endpoint_diagnostics.ts, model-choice.ts, model-list-cache.ts, timeout.ts, i18n.ts, reasoning.ts, capabilities.ts, sampling-profiles.ts, think-splitter.ts, secrets.ts, model-context.ts, is-record.ts, settings_schema.ts, error-message.ts, redact.ts, num.ts, regexp-escape.ts, backend-probe.ts, cli-contract.ts",
   "license": "AGPL-3.0-or-later"
 }

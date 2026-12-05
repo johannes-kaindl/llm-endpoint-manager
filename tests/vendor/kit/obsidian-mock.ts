@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.125.0, src/testing/obsidian-mock.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.131.0, src/testing/obsidian-mock.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Self-contained Obsidian test double for obsidian-kit.
 // - Zero external imports (NOT from "obsidian", NOT from "vitest").
 // - Consumed via vitest `resolve.alias` as a drop-in for `import ... from "obsidian"`,
@@ -458,11 +458,15 @@ export class Plugin {
   addCommand(cmd: any): any { this.commands.push(cmd); return cmd; }
   addRibbonIcon(_icon: string, _title: string, _cb: any): any { return makeFakeEl(); }
   addStatusBarItem(): any { return makeFakeEl(); }
-  addSettingTab(tab: any): void { this.settingTabs.push(tab); }
+  /** Wie Obsidian 1.15.1: der Tab steht danach auch unter `plugin.settingTab`. Eine reine Getter-Eigenschaft dort liesse `onload` abbrechen (calendar-notes, Welle 42). */
+  addSettingTab(tab: any): void { this.settingTabs.push(tab); (this as any).settingTab = tab; }
   registerView(type: string, factory: any): void { this.views[type] = factory; }
   registerExtensions(_ext: string[], _viewType: string): void {}
   registerMarkdownCodeBlockProcessor(lang: string, handler: any): any { this.postprocessors[lang] = handler; return handler; }
   registerMarkdownPostProcessor(handler: any): any { return handler; }
+  /** Die angemeldeten CodeMirror-Erweiterungen, je Aufruf ein Eintrag (die Mock-App hat keinen Editor, der sie lädt). */
+  editorExtensions: unknown[] = [];
+  registerEditorExtension(extension: unknown): void { this.editorExtensions.push(extension); }
   registerEvent(_evt: any): void {}
   /** Abmelde-Rückrufe des Plugins (`Component.register`); ein Test ruft sie auf, um das Entladen nachzustellen. */
   registered: Array<() => unknown> = [];
@@ -917,6 +921,17 @@ export function getFrontMatterInfo(content: string): { exists: boolean; frontmat
   return { exists: true, frontmatter: span.raw, from: span.from, to: span.from + span.raw.length, contentStart: span.bodyFrom };
 }
 
+/** `parseYaml(yaml)`: liest **nur JSON** (eine Teilmenge von YAML), ein leerer Text ist `null`. Der Mock bringt keinen YAML-Leser mit (er wird ohne
+ *  Abhängigkeiten vendored); anderes YAML wirft mit Nennung des Mocks. Ein Test, der echtes YAML braucht, stellt `parseYaml` selbst (`vi.mock`). */
+export function parseYaml(yaml: string): any {
+  if (yaml.trim() === "") return null;
+  try {
+    return JSON.parse(yaml);
+  } catch {
+    throw new Error("obsidian-mock parseYaml reads JSON only: mock parseYaml in the test for other YAML");
+  }
+}
+
 /** `SecretComponent` (Obsidian 1.11.1; calendar-notes, Welle 19): ein VERWEIS auf einen Schlüsselbund-Eintrag, kein Passwortfeld.
  *  `setValue` nimmt die Secret-ID, der Rückruf liefert wieder die ID des im Dialog gewählten Eintrags, nie dessen Wert; das X löst
  *  die Verknüpfung und ruft mit `null` zurück. `choose(id)` ist die Testhilfe für die Wahl im Dialog, `instances` sammelt jede Instanz,
@@ -1279,6 +1294,7 @@ export const defaultStubs = {
   SecretComponent,
   FileSystemAdapter,
   getFrontMatterInfo,
+  parseYaml,
   Menu,
   MenuItem,
   TextComponent,
@@ -1304,3 +1320,11 @@ export type MockStubs = typeof defaultStubs;
 export function createObsidianMock(overrides: Partial<MockStubs> = {}): MockStubs {
   return { ...defaultStubs, ...overrides };
 }
+
+// ---------------------------------------------------------------------------
+// Bases (Obsidian ≥ 1.10): leere Hüllen, damit `class … extends BasesView` auf Modulebene lädt. Was eine Ansicht mit Obsidians Daten macht, zeigt nur das echte Obsidian.
+// ---------------------------------------------------------------------------
+export class BasesView {
+  constructor(public readonly controller?: unknown) {}
+}
+export class NullValue {}
