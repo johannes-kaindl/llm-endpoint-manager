@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.13.0] — 2026-12-06
+
 ### Added
 
 - Commands for the official Obsidian command line (needs Obsidian 1.12.2 or newer): `llm-endpoint-manager:status`, `:list`, `:models`, `:check` and `:move-to-front`. No answer carries a token, and credentials, query strings and long path parts of an address are left out. Setting a token and importing endpoints stay in the app.
