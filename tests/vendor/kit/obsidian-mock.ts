@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.131.0, src/testing/obsidian-mock.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.136.0, src/testing/obsidian-mock.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Self-contained Obsidian test double for obsidian-kit.
 // - Zero external imports (NOT from "obsidian", NOT from "vitest").
 // - Consumed via vitest `resolve.alias` as a drop-in for `import ... from "obsidian"`,
@@ -330,6 +330,9 @@ export class SliderComponent {
   getValue(): number { return this._value; }
   setValue(v: number): this { this._value = Number(v); return this; }
   setDynamicTooltip(): this { return this; }
+  /** Aufgezeichnet (Welle 42): ab Obsidian 1.13 steht der Wert neben dem Regler, die Beschriftung kommt aus dieser Funktion. */
+  displayFormat: ((v: number) => string) | null = null;
+  setDisplayFormat(f: (v: number) => string): this { this.displayFormat = f; return this; }
   setDisabled(_d: boolean): this { return this; }
   onChange(cb: (v: number) => any): this { this.onChangeCB = cb; return this; }
 }
@@ -348,7 +351,9 @@ export class ButtonComponent {
     this.buttonEl.__component = this;
   }
   setButtonText(t: string): this { this.textValue = String(t ?? ""); return this; }
-  setIcon(_i: string): this { return this; }
+  /** Aufgezeichnet (Welle 42): ein Zustands-Knopf (Geheimnis zeigen) trägt den Zustand im Zeichen. */
+  iconName = "";
+  setIcon(i: string): this { this.iconName = String(i ?? ""); return this; }
   setClass(_c: string): this { return this; }
   setCta(): this { this.ctaSet = true; return this; }
   /** @deprecated ab Obsidian 1.13 — Pendant zur echten API, damit Konsumenten den Feature-Check testen können. */
@@ -519,6 +524,10 @@ export class Setting {
   controlEl: any;
   /** Beschreibungsbereich der Zeile (im echten Obsidian `.setting-item-description`); Zusatz-DOM unter der Beschreibung, etwa ein Hinweis, der Form und Text trägt. */
   descEl: any;
+  /** Textbereich der Zeile (`.setting-item-info`) und darin der Name (`.setting-item-name`): Kit-Module zeichnen dort einen Status neben den Namen und
+   *  unterscheiden einen Klick auf den Text von einem Klick auf einen Knopf. `setName` bleibt ein reiner Merker (`nameValue`). */
+  infoEl: any;
+  nameEl: any;
   components: any[] = [];
   nameValue = "";
   descValue = "";
@@ -531,6 +540,11 @@ export class Setting {
       ? this.settingEl.createDiv({ cls: "setting-item-control" })
       : makeFakeEl();
     this.descEl = makeFakeEl();   // losgelöst wie im Fallback oben: kein Kind von settingEl, damit Tests, die dessen Kinder zählen, unberührt bleiben
+    this.infoEl = makeFakeEl();   // ebenso losgelöst aus der Kinderliste, kennt aber seinen Elternknoten
+    this.nameEl = makeFakeEl();
+    this.infoEl.appendChild(this.nameEl);
+    this.infoEl.appendChild(this.descEl);
+    this.infoEl.parentElement = this.settingEl;
     Setting.__last = this;
   }
   /** Wie im echten Obsidian landen die `add*`-Elemente in controlEl, nicht direkt in

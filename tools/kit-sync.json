@@ -1,10 +1,10 @@
 {
   "sources": {
     "obsidian-kit": {
-      "ref": "0.131.0"
+      "ref": "0.136.0"
     },
     "code-kit": {
-      "ref": "0.109.0"
+      "ref": "0.115.0"
     }
   },
   "targets": [
@@ -68,7 +68,9 @@
         "help-setting",
         "shortcuts-bridge",
         "clock",
-        "keep-view"
+        "keep-view",
+        "settings-overview",
+        "status-indicator"
       ]
     },
     {

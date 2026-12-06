@@ -1,12 +1,7 @@
-// vendored from obsidian-kit@0.131.0, src/apps/llm-endpoint-manager/strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.136.0, src/apps/llm-endpoint-manager/strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Texte des LLM Endpoint Managers (UI-STANDARD §10): EN kanonisch, DE vollständig. Schlüsselmengen prüft `tests/apps/llm-endpoint-manager/strings.test.ts`; registriert werden sie in `mountLlmEndpointManager`. */
 export const LLM_ENDPOINT_MANAGER_STRINGS_EN: Record<string, string> = {
   "plugin.name": "LLM Endpoint Manager",
-  "help.name": "Help",
-  "help.desc": "Getting started, how-tos and troubleshooting",
-  "help.openDocs": "Open documentation",
-  "help.reportIssue": "Report an issue",
-  "set.groupEndpoints": "Endpoints",
   "set.endpoints": "LLM endpoints",
   "set.endpointsDesc": "An endpoint is the server address of a language model service (LM Studio, Ollama, a cloud API). Order matters: plugins use the first reachable one with the capability they need.",
   "set.groupKeychain": "API tokens",
@@ -111,11 +106,6 @@ export const LLM_ENDPOINT_MANAGER_STRINGS_EN: Record<string, string> = {
 
 export const LLM_ENDPOINT_MANAGER_STRINGS_DE: Record<string, string> = {
   "plugin.name": "LLM Endpoint Manager",
-  "help.name": "Hilfe",
-  "help.desc": "Erste Schritte, Anleitungen und Fehlersuche",
-  "help.openDocs": "Dokumentation öffnen",
-  "help.reportIssue": "Problem melden",
-  "set.groupEndpoints": "Endpunkte",
   "set.endpoints": "LLM-Endpunkte",
   "set.endpointsDesc": "Ein Endpunkt ist die Serveradresse eines Sprachmodell-Dienstes (LM Studio, Ollama, eine Cloud-API). Die Reihenfolge zählt: Plugins nehmen den ersten erreichbaren mit der Fähigkeit, die sie brauchen.",
   "set.groupKeychain": "API-Tokens",

@@ -1,11 +1,14 @@
-// vendored from obsidian-kit@0.131.0, src/apps/llm-endpoint-manager/obsidian/settings-tab.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.136.0, src/apps/llm-endpoint-manager/obsidian/settings-tab.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// Einstellungen, deklarativ: `getSettingDefinitions()` gibt die Seite der Kit-Übersicht (`settings-overview`) zurück, Hilfe-Zeile zuerst (UI-STANDARD § 8), die Überschriften sind die festen Bereichsnamen des Kits.
+// Zuordnung: Endpunkte, Modelle und API-Tokens → Verbindung (alles, was den Zugang zu den Servern ausmacht); „Plugins, die diese Endpunkte nutzen“ (Protokoll der letzten Aufrufer, rein lesend) → Erweitert (Diagnose).
+// Vier Zeilen liegen unter der Schwelle von 20: eine Seite mit zwei Abschnitten, keine Unterseiten. Alle Zeilen sind `render`-Hatches; jede Änderung ihres Zustands zeichnet über `refreshUi()` (`refreshSettingsTab`) neu.
 import { App, Notice, PluginSettingTab, Setting, type ButtonComponent, type Plugin, type SettingDefinitionItem } from "obsidian";
 import type { EndpointManagerController } from "./controller";
 import { createViewKeeper } from "../../../kit-obsidian/keep-view";
 import { getLang, t } from "../../../kit/i18n";
 import { confirmAction } from "../../../kit-obsidian/confirm";
-import { settingBodyHost } from "../../../kit-obsidian/settings_walker";
-import { githubHelpUrls, helpSettingDefinition, type HelpSettingOptions } from "../../../kit-obsidian/help-setting";
+import { refreshSettingsTab, settingBodyHost } from "../../../kit-obsidian/settings_walker";
+import { installSettingsOverviewRefresh, settingsOverviewDefinitions, type SettingsArea } from "../../../kit-obsidian/settings-overview";
 import { buildEndpointList, type EndpointListStrings, type EndpointSecretHook } from "../../../kit-obsidian/endpoint-list";
 import { createModelListCache, type ModelListCache } from "../../../kit/model-list-cache";
 import { endpointStatusText, endpointWarningText } from "../../../kit-obsidian/endpoint-status-text";
@@ -21,9 +24,6 @@ import { firstActiveUrl, materialize } from "../core/reachability";
 import { capabilityFetch, loadModelContext, loadModelKind } from "./http";
 import type { ModelContext } from "../../../kit/model-context";
 
-type ItemDef = { name?: string; desc?: string; render?: (setting: Setting) => void };
-type GroupDef = { type?: string; heading?: string; items?: ItemDef[] };
-
 /** Anzeigename eines Presets in der gewählten Sprache: der Kit-Editor reicht nur `{label, url}` durch, die
  *  Übersetzung hängt deshalb am kanonischen `label` (Marken ohne `labelKey` bleiben stehen). */
 /** Tooltip der Vorlage: „X hinzufügen“, bei Vorlagen mit Zusammenhang (Claude) mit dem einen Satz dahinter. */
@@ -35,15 +35,6 @@ export function presetTooltip(p: { label: string }): string {
 export function presetText(p: { label: string }): string {
   const key = PRESETS.find((x) => x.label === p.label)?.labelKey;
   return key ? t(key) : p.label;
-}
-
-/** Doku-Index und Issues auf GitHub (Repo-Name, nicht Plugin-ID); `open` nur für Tests. */
-export function helpOptions(open?: (url: string) => void): HelpSettingOptions {
-  return {
-    ...githubHelpUrls("llm-endpoint-manager"),
-    texts: { name: t("help.name"), desc: t("help.desc"), openDocs: t("help.openDocs"), reportIssue: t("help.reportIssue") },
-    ...(open ? { open } : {}),
-  };
 }
 
 export class LlmEndpointManagerSettingTab extends PluginSettingTab {
@@ -66,28 +57,25 @@ export class LlmEndpointManagerSettingTab extends PluginSettingTab {
 
   constructor(app: App, owner: Plugin, readonly ctl: EndpointManagerController) {
     super(app, owner);
+    installSettingsOverviewRefresh(this, () => this.areas());
+  }
+
+  /** Die Zeilen nach Bereichen (feste Namen und Texte aus dem Kit): Endpunkte, Modelle und Tokens gehören zur Verbindung, das Aufrufer-Protokoll ist Diagnose und steht unter Erweitert. */
+  private areas(): SettingsArea[] {
+    return [
+      { kind: "connection", items: [
+        { name: t("set.endpoints"), desc: t("set.endpointsDesc"), render: (s: Setting) => { this.renderEndpoints(s); } },
+        { name: t("models.heading"), render: (s: Setting) => { this.renderModelsAndBackend(s); } },
+        { name: t("set.groupKeychain"), render: (s: Setting) => { this.renderKeychainStatus(s); } },
+      ] },
+      { kind: "advanced", items: [
+        { name: t("set.groupConsumers"), desc: t("set.consumersDesc"), render: (s: Setting) => { this.renderConsumers(s); } },
+      ] },
+    ];
   }
 
   getSettingDefinitions(): SettingDefinitionItem[] {
-    // Hilfe-Zeile (UI-STANDARD §8): immer das ERSTE Element, vor jeder Gruppe.
-    const defs: (GroupDef | ReturnType<typeof helpSettingDefinition>)[] = [
-      helpSettingDefinition(helpOptions()),
-      { type: "group", heading: t("set.groupEndpoints"), items: [
-        { name: t("set.endpoints"), desc: t("set.endpointsDesc"), render: (s) => { this.renderEndpoints(s); } },
-      ] },
-      { type: "group", heading: t("models.heading"), items: [
-        { name: t("models.heading"), render: (s) => { this.renderModelsAndBackend(s); } },
-      ] },
-      { type: "group", heading: t("set.groupKeychain"), items: [
-        { name: t("set.groupKeychain"), render: (s) => { this.renderKeychainStatus(s); } },
-      ] },
-      { type: "group", heading: t("set.groupConsumers"), items: [
-        { name: t("set.groupConsumers"), desc: t("set.consumersDesc"), render: (s) => { this.renderConsumers(s); } },
-      ] },
-    ];
-    // Der Cast ist bewusst: `SettingDefinition` aus obsidian.d.ts kennt kein `render`, Obsidian liest es aber (ebenso der Walker des Kits in den Tests),
-    // und `helpSettingDefinition` liefert dasselbe Format.
-    return defs as unknown as SettingDefinitionItem[];
+    return settingsOverviewDefinitions({ help: { repo: "llm-endpoint-manager" }, areas: this.areas(), lang: getLang() });
   }
 
   hide(): void {
@@ -99,7 +87,7 @@ export class LlmEndpointManagerSettingTab extends PluginSettingTab {
 
   /** Neu zeichnen, ohne dass der Nutzer die Stelle verliert: Scrollposition und das Feld, in dem er war, bleiben. */
   private refreshUi(): void {
-    this.view.redraw(() => { this.update(); });
+    this.view.redraw(() => { refreshSettingsTab(this); });
   }
 
   private endpointStrings(): EndpointListStrings {

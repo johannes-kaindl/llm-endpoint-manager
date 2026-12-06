@@ -1,4 +1,4 @@
-// vendored from code-kit@0.109.0, src/ts/pure/cli-contract.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.115.0, src/ts/pure/cli-contract.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // cli-contract — the contract for plugin commands at the Obsidian CLI: command names, the reserved parameters, the envelope a
 // command answers with under `format=json`, the text form, the error codes, the status command, and the checks that hold a
 // plugin to all of it. Platform-neutral: nothing here imports `obsidian`. The helper that calls `registerCliHandler` lives in

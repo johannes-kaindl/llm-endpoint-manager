@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.131.0, src/apps/llm-endpoint-manager/core/embedding-check.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.136.0, src/apps/llm-endpoint-manager/core/embedding-check.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { ModelKind } from "../../../kit/capabilities";
 import type { ManagedEndpoint } from "./model";
 

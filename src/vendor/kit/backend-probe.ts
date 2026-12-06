@@ -1,4 +1,4 @@
-// vendored from code-kit@0.109.0, src/ts/pure/backend-probe.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.115.0, src/ts/pure/backend-probe.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /* Backend-Erkennung mit Zwischenspeicher, pure — der Netzweg wird als `CapabilityFetch` injiziert
  * (Obsidians `requestUrl` läuft in einer Node-Umgebung nicht).
  *

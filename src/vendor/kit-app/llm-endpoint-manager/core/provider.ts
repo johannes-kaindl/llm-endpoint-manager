@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.131.0, src/apps/llm-endpoint-manager/core/provider.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.136.0, src/apps/llm-endpoint-manager/core/provider.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { extractModelIds } from "../../../kit/endpoint_diagnostics";
 import type { ApiModelInfo } from "../../../kit/endpoint-source";
 import type { BackendId } from "../../../kit/sampling-profiles";

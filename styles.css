@@ -1,3 +1,17 @@
+/* ── SETTINGS_OVERVIEW_CSS (src/vendor/kit-obsidian/settings-overview.ts) ── */
+.okit-overview-warning .okit-status { font-size: var(--font-ui-medium); color: var(--text-normal); }
+
+/* ── STATUS_INDICATOR_CSS (src/vendor/kit-obsidian/status-indicator.ts) ── */
+.okit-status { display: flex; gap: var(--size-2-2); align-items: center; font-size: var(--font-ui-small); color: var(--text-muted); }
+.okit-status-icon { display: inline-flex; align-items: center; }
+.okit-status-icon svg { width: 14px; height: 14px; }
+.okit-status.is-ok .okit-status-icon { color: var(--text-success); }
+.okit-status.is-error .okit-status-icon { color: var(--text-error); }
+.okit-status.is-warning .okit-status-icon { color: var(--text-warning); }
+.okit-status.is-checking .okit-status-icon svg { animation: okit-status-spin 1.2s linear infinite; }
+@keyframes okit-status-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .okit-status.is-checking .okit-status-icon svg { animation: none; } }
+
 /* Nur Theme-CSS-Variablen (UI-STANDARD). Praefix lem-. Kein !important. */
 /* Erzeugt aus ENDPOINT_LIST_CSS (src/vendor/kit-obsidian/endpoint-list.ts) und LLM_ENDPOINT_MANAGER_CSS (src/vendor/kit-app/llm-endpoint-manager/css.ts): nach jedem Re-Vendoring neu zusammensetzen, nie hier editieren (tests/main.test.ts prueft die Deckung). */
 
