@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.136.0, src/obsidian/setting-body-host.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.145.0, src/obsidian/setting-body-host.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // obsidian-kit/src/obsidian/setting-body-host.ts
 //
 // Herausgelöst aus settings_walker.ts (Welle 34, Paket 6): wer nur eine Setting-Zeile zum leeren Block-Container
@@ -42,4 +42,6 @@ export const SETTING_BODY_HOST_CSS = `
 .setting-group .okit-setting-body:not(.setting-item) > :first-child:not(.setting-item) > .setting-item:first-child { padding-top: 0; }
 .setting-group .okit-setting-body:not(.setting-item) > :first-child:not(.setting-item) > .setting-item:first-child::before { content: none; }
 .setting-group .okit-setting-body:not(.setting-item) > :last-child:not(.setting-item) > .setting-item:last-child { padding-bottom: 0; }
+/* Eine geschlossene Klapp-Sektion (collapsibleSection) am Ende des Wirts: unter ihrer Überschrift steht nichts, die Linie trennte nur Leerraum ab. */
+.setting-group .okit-setting-body:not(.setting-item) > .okit-collapsible.is-collapsed:last-child > .okit-collapsible-header { border-bottom: 0; }
 `;

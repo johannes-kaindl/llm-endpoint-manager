@@ -1,3 +1,21 @@
+/* ── SETTING_BODY_HOST_CSS (src/vendor/kit-obsidian/setting-body-host.ts) ── */
+/* Der Wirt steht in der Kartengruppe wie eine Zeile: seitlicher Abstand und Trennlinie wie bei den Nachbarn. flow-root hält die Abstände der Kinder im Wirt. */
+.setting-group .okit-setting-body:not(.setting-item) { display: flow-root; position: relative; padding-inline: var(--setting-items-padding-x); }
+.setting-group .okit-setting-body:not(.setting-item):not(:first-child)::before {
+  content: ""; position: absolute; top: calc(-1 * var(--border-width)); inset-inline: var(--setting-items-padding-x);
+  border-top: var(--setting-items-divider-width) solid var(--setting-items-divider-color);
+}
+/* Eigene Zeilen im Block stehen schon eingerückt: ihr seitlicher Abstand entfällt, auch in einer Hülle. */
+.setting-group .okit-setting-body:not(.setting-item) > * { --setting-items-padding-x: 0px; }
+/* Anderer Inhalt bekommt oben und unten den Zeilenabstand; steht vorn oder hinten eine eigene Zeile, bringt sie ihn mit. */
+.setting-group .okit-setting-body:not(.setting-item) > :first-child:not(.setting-item) { margin-top: var(--setting-items-padding-y); }
+.setting-group .okit-setting-body:not(.setting-item) > :last-child:not(.setting-item) { margin-bottom: var(--setting-items-padding-y); }
+.setting-group .okit-setting-body:not(.setting-item) > :first-child:not(.setting-item) > .setting-item:first-child { padding-top: 0; }
+.setting-group .okit-setting-body:not(.setting-item) > :first-child:not(.setting-item) > .setting-item:first-child::before { content: none; }
+.setting-group .okit-setting-body:not(.setting-item) > :last-child:not(.setting-item) > .setting-item:last-child { padding-bottom: 0; }
+/* Eine geschlossene Klapp-Sektion (collapsibleSection) am Ende des Wirts: unter ihrer Überschrift steht nichts, die Linie trennte nur Leerraum ab. */
+.setting-group .okit-setting-body:not(.setting-item) > .okit-collapsible.is-collapsed:last-child > .okit-collapsible-header { border-bottom: 0; }
+
 /* ── SETTINGS_OVERVIEW_CSS (src/vendor/kit-obsidian/settings-overview.ts) ── */
 .okit-overview-warning .okit-status { font-size: var(--font-ui-medium); color: var(--text-normal); }
 
@@ -79,8 +97,8 @@
   min-width: 8em;
 }
 .okit-ep-row > .setting-item-control input[type="password"] {
-  flex-basis: 6em;
-  min-width: 5em;
+  flex-basis: 10em;
+  min-width: 10em;
 }
 /* Modell-Platz, Aktionsknöpfe (nach oben, Papierkorb) und Hinweis-Icons sitzen in einem Block
    (okit-ep-tail, darin okit-ep-actions): die Felder dürfen umbrechen, der Block bleibt zusammen
@@ -88,8 +106,9 @@
    Adresse und Modell-ID sind die Hauptinformation der Zeile: eine abgeschnittene Adresse oder ID
    liest sich wie ein anderer Port oder ein anderes Modell. Deshalb behält die Adresse 12em und
    der Modell-Platz mindestens 12em (Basis 14em, reicht für eine typische ID wie
-   qwen/qwen3.8-27b); zuerst gibt das Schlüsselfeld nach (Basis 6em, leer zeigt es nur einen
-   Platzhalter). Eine längere ID endet mit einer Ellipse, die Auswahlliste zeigt sie voll. */
+   qwen/qwen3.8-27b); das Schlüsselfeld bekommt mindestens 10em (rund 130 px bei 13 px Schrift): sein
+   Platzhalter „API key (optional)" misst 107 px und lief bei 5em bis 6em abgeschnitten aus dem Feld
+   (gemessen Welle 36 und 42); wird die Zeile zu schmal, bricht eher das Feld um, als dass es zuschneidet. Eine längere ID endet mit einer Ellipse, die Auswahlliste zeigt sie voll. */
 .okit-ep-row > .setting-item-control > .okit-ep-tail {
   display: flex;
   align-items: center;
@@ -161,6 +180,9 @@
 
 /* Schlüsselbund-Status und Konsumenten-Leerzustand: Typografie wie die Nachbartexte (Review-Fund 11). */
 .lem-keychain-status, .lem-consumers-empty, .lem-row-note { font-size: var(--font-ui-small); color: var(--text-muted); padding: var(--size-4-3) calc(var(--size-4-4) + var(--size-2-2)); }
+/* Im Block-Wirt der Kartengruppe gibt SETTING_BODY_HOST_CSS den Seitenabstand (die styles.css des Plugins trägt die Konstante): der eigene käme doppelt. */
+.setting-group .okit-setting-body .lem-keychain-status, .setting-group .okit-setting-body .lem-consumers-empty, .setting-group .okit-setting-body .lem-row-note { padding-inline: 0; }
+.setting-group .okit-setting-body .setting-item-heading.lem-model-head { padding-inline: 0; }
 
 /* Knopfreihe der Vorlagen unter der Endpunkt-Liste: bricht um, statt am rechten Rand abgeschnitten zu werden (sechs Knöpfe seit der Claude-Vorlage). */
 .lem-presets .setting-item-control { flex-wrap: wrap; justify-content: flex-start; }

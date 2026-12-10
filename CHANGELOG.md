@@ -4,6 +4,15 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Changed
+
+- Errors returned by the plugin API now carry a message that explains the reason.
+
+### Fixed
+
+- Several settings rows no longer have doubled spacing at the sides.
+- The API key field of an endpoint row is wide enough to show its placeholder in full.
+
 ## [0.14.0] — 2026-12-06
 
 ### Changed

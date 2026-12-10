@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.136.0, src/apps/llm-endpoint-manager/core/reachability.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.145.0, src/apps/llm-endpoint-manager/core/reachability.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { normalizeEndpoint } from "../../../kit/endpoint";
 import type { EndpointConfig } from "../../../kit/endpoint_config";
 import type { Capability, EndpointTransport, ManagedEndpoint } from "./model";
@@ -35,13 +35,13 @@ export interface Materialized { ep: ManagedEndpoint; config: EndpointConfig }
 
 /** ManagedEndpoint → code-kit EndpointConfig mit Token aus dem Schlüsselbund. Das Token kommt
  *  NUR hier ins `apiKey`-Feld — zur Laufzeit, für den Aufrufer, nie in den Zustand. */
-export function materialize(ep: ManagedEndpoint, token: (secretId: string) => string | null): Materialized | { error: "disabled" | "secret-missing" } {
-  if (!ep.enabled) return { error: "disabled" };
+export function materialize(ep: ManagedEndpoint, token: (secretId: string) => string | null): Materialized | { error: "disabled" | "secret-missing"; message: string } {
+  if (!ep.enabled) return { error: "disabled", message: "the endpoint is switched off" };
   const config: EndpointConfig = { url: ep.url };
   if (ep.model) config.model = ep.model;
   if (ep.secretId) {
     const t = token(ep.secretId);
-    if (!t) return { error: "secret-missing" };
+    if (!t) return { error: "secret-missing", message: "the endpoint expects a token that is not in the keychain of this device" };
     config.apiKey = t;
   }
   return { ep, config };
@@ -79,7 +79,7 @@ export async function resolveFirst(
   probe: (m: Materialized) => Promise<boolean>,
   token: (secretId: string) => string | null,
   transports?: EndpointTransport[],
-): Promise<Materialized | { error: "no-endpoint" }> {
+): Promise<Materialized | { error: "no-endpoint"; message: string }> {
   for (const ep of eps) {
     if (!ep.enabled || !ep.capabilities.includes(cap) || !autoResolvable(ep, transports)) continue;
     const m = materialize(ep, token);
@@ -91,7 +91,7 @@ export async function resolveFirst(
     }
     if (reachable) return m;
   }
-  return { error: "no-endpoint" };
+  return { error: "no-endpoint", message: `no enabled and reachable endpoint with the capability "${cap}"` };
 }
 
 /** Welcher Eintrag bekäme `resolve(cap)` gerade? Dieselbe Auswahl wie `resolveFirst`, aber ohne Probe:

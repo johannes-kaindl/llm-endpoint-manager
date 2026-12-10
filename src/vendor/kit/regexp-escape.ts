@@ -1,4 +1,4 @@
-// vendored from code-kit@0.115.0, src/ts/pure/regexp-escape.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.120.0, src/ts/pure/regexp-escape.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Origin: lifted from code-kit `src/ts/pure/redact.ts:254` (a file-private `escapeRegExp`; Welle 38, divergence run 2026-11-25, task "Regex-Zeichen
 // maskieren"). The same line stood in image-to-markdown `src/fm_migration.ts:19` and `src/img_to_md.ts:133`, pseudonymizer
 // `src/core/note-parts.ts:71`, vault-rag `src/link_writer.ts:20` (`escapeRe`) and settings-assistant `src/obsidian/snapshots.ts:97` (inline),

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.136.0, src/obsidian/settings-overview.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.145.0, src/obsidian/settings-overview.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** settings-overview — die ganze Einstellungsseite aus benannten Bereichen (Einstellungs-Angleichung Runde 1, 2026-12-05).
  *
  *  Vertrag: `settingsOverviewDefinitions({ help, areas, lang?, texts? }) → SettingDefinitionItem[]`, das Ergebnis von `getSettingDefinitions()` im Ganzen.
@@ -23,7 +23,7 @@
  *  Zeilen des ersten Abschnitts unsichtbar, spätere Blöcke aber sichtbar, bleibt die Überschrift über einem leeren Abschnitt stehen.
  *
  *  **Warnung unter der Schwelle** (der Weg aus Befehl oder Meldung muss auch ohne Unterseite zu sehen sein): hat ein Bereich `status`, bekommt er als erste Zeile eine Hinweiszeile mit Warnsymbol nach UI-STANDARD § 8
- *  Status-Indikator (`status-indicator`), der Kurzwert steht in der Beschreibung; sichtbar nur, solange der Status warnt. Vor einer Liste (Zeilen-Index!) und im Kopfabschnitt steht sie in einem eigenen Abschnitt, in dem
+ *  Status-Indikator (`status-indicator`), der Kurzwert steht in der Beschreibung; sie steht nur, solange der Status warnt (beim Neuzeichnen gelesen: eine unsichtbare erste Zeile ließe Obsidian die Trennlinie über der folgenden zeichnen, gemessen 1.15.1; wer den Status ändert, ohne `setControlValue`, ruft `refreshSettingsTab(tab)`). Vor einer Liste (Zeilen-Index!) und im Kopfabschnitt steht sie in einem eigenen Abschnitt, in dem
  *  ohne Warnung die Kurzbeschreibung steht (nie eine leere Karte). Konsumenten kopieren `STATUS_INDICATOR_CSS` und {@link SETTINGS_OVERVIEW_CSS}.
  *
  *  **Aktualität:** Obsidian liest `displayValue`/`status` nach `update()` neu (gemessen 1.15.1: `update()` auf einer Unterseite bleibt dort, deklarative Felder behalten Fokus und ungespeicherten Text, Felder in
@@ -35,7 +35,7 @@ import type {
   PluginSettingTab, SettingDefinitionGroup, SettingDefinitionItem, SettingDefinitionList, SettingDefinitionPage, SettingDefinitionRender, SettingGroupItem,
 } from "obsidian";
 import { helpSettingDefinition, helpSettingDefinitionFor, type HelpSettingForOptions, type HelpSettingOptions } from "./help-setting";
-import { refreshSettingsTab } from "./settings_walker";
+import { bindUnit, refreshSettingsTab } from "./settings_walker";
 import { buildStatus, paintStatus } from "./status-indicator";
 
 /** Ab so vielen Zeilen bekommt jeder Bereich eine Unterseite. Konstante des Kits, kein Parameter je Plugin. */
@@ -137,8 +137,22 @@ const warns = (a: Pick<SettingsAreaBase, "status">): boolean => (typeof a.status
 const shortValue = (a: Pick<SettingsAreaBase, "displayValue">): string => (typeof a.displayValue === "function" ? a.displayValue() : a.displayValue ?? "");
 const hasValue = (a: SettingsAreaBase): boolean => a.displayValue !== undefined;
 
+/** Regler zeigen ihren Wert mit gebundener Einheit (`bindUnit`): am Handy bricht „20 mm“ sonst in zwei Zeilen. Rekursiv durch Gruppen und Seiten mit `items`; die Eingabe bleibt unverändert. */
+function bindSliderUnits(item: SettingDefinitionItem): SettingDefinitionItem {
+  if (!("type" in item)) {
+    const control = "control" in item ? item.control : undefined;
+    if (control?.type === "slider" && typeof control.displayFormat === "function") {
+      const fmt = control.displayFormat;
+      return { ...item, control: { ...control, displayFormat: (v: number): string => bindUnit(fmt(v)) } } as SettingDefinitionItem;
+    }
+    return item;
+  }
+  if ((item.type === "group" || item.type === "page") && item.items) return { ...item, items: item.items.map(bindSliderUnits) } as SettingDefinitionItem;
+  return item;
+}
+
 function merge(id: string, name: string, desc: string, parts: readonly SettingsArea[]): Area {
-  const items = parts.flatMap((p) => p.items);
+  const items = parts.flatMap((p) => p.items).map(bindSliderUnits);
   const [only] = parts;
   if (parts.length === 1 && only !== undefined) return { id, name, desc, items, displayValue: only.displayValue, status: only.status };
   const statusParts = parts.filter((p) => p.status !== undefined);
@@ -186,12 +200,11 @@ function warningRow(area: Area, texts: SettingsOverviewTexts): SettingDefinition
   };
 }
 
-/** Die Kurzbeschreibung als Zeile des Kopfabschnitts; `visible` hält ihn frei, solange dort die Warnzeile steht. */
+/** Die Kurzbeschreibung als Zeile des Kopfabschnitts; sie steht nur, solange dort keine Warnzeile steht (der Aufrufer wählt eine von beiden). */
 function descRow(area: Area): SettingDefinitionRender {
   return {
     name: "",
     searchable: false,
-    ...(area.status !== undefined ? { visible: () => !warns(area) } : {}),
     render: (setting) => { setting.setName("").setDesc(area.desc); },
   };
 }
@@ -236,20 +249,21 @@ function section(area: Area, texts: SettingsOverviewTexts): SettingDefinitionIte
   const [first, ...rest] = blocks(area.items);
   if (first === undefined) return [];
   const areaShown = (): boolean => area.items.some(isShown);
-  const warning = area.status !== undefined ? [warningRow(area, texts)] : [];
+  // Die Warnzeile steht nur, solange der Bereich warnt: eine unsichtbare erste Zeile ließe Obsidian die Trennlinie über der folgenden zeichnen (gemessen 1.15.1, pilot/w45-uebersicht.ts).
+  const warning = warns(area) ? [warningRow(area, texts)] : [];
   const tail = rest.map(plainBlock);
   if ("run" in first) return [{ type: "group", heading: area.name, items: [...warning, ...first.run], visible: areaShown }, ...tail];
 
   const own = first.own;
   const alone = rest.length === 0;
   // Die Überschrift darf an den Block selbst, wenn nichts an ihm sie verdrängt oder allein verstecken könnte und keine Warnzeile in eine Liste müsste (deren Indizes zählen).
-  const carries = (alone || (own.heading === undefined && own.visible === undefined)) && (warning.length === 0 || own.type === "group");
+  const carries = (alone || (own.heading === undefined && own.visible === undefined)) && (area.status === undefined || own.type === "group");
   if (carries) {
     const headed = { ...own, heading: area.name, visible: areaShown };
     if (warning.length > 0) headed.items = [...warning, ...(own.items ?? [])];
     return [headed, ...tail];
   }
-  const lead: SettingDefinitionGroup = { type: "group", heading: area.name, items: [...warning, descRow(area)], visible: areaShown };
+  const lead: SettingDefinitionGroup = { type: "group", heading: area.name, items: warning.length > 0 ? warning : [descRow(area)], visible: areaShown };
   const follower = alone ? { ...own, heading: undefined } : own;
   return [lead, plainBlock({ own: follower }), ...tail];
 }
@@ -261,7 +275,7 @@ export function settingsOverviewDefinitions(opts: SettingsOverviewOptions): Sett
   const areas = arrange(opts.areas, texts);
   if (isPaged(areas)) return [help, ...areas.map(page)];
   const [single] = areas;
-  if (areas.length === 1 && single !== undefined) return [help, ...(single.status !== undefined ? [warningRow(single, texts)] : []), ...single.items];
+  if (areas.length === 1 && single !== undefined) return [help, ...(warns(single) ? [warningRow(single, texts)] : []), ...single.items];
   return [help, ...areas.flatMap((a) => section(a, texts))];
 }
 

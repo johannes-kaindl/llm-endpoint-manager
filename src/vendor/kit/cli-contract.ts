@@ -1,4 +1,4 @@
-// vendored from code-kit@0.115.0, src/ts/pure/cli-contract.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.120.0, src/ts/pure/cli-contract.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // cli-contract — the contract for plugin commands at the Obsidian CLI: command names, the reserved parameters, the envelope a
 // command answers with under `format=json`, the text form, the error codes, the status command, and the checks that hold a
 // plugin to all of it. Platform-neutral: nothing here imports `obsidian`. The helper that calls `registerCliHandler` lives in
@@ -207,7 +207,12 @@ export const CLI_STATUS_ACTION = "status";
 export const CLI_CONFIRM_KINDS = ["delete", "overwrite"] as const;
 export type CliConfirmKind = (typeof CLI_CONFIRM_KINDS)[number];
 
-export type CliFormat = "text" | "json";
+/** The values of the `format` flag, in the order the flag lists them (`json|text`). The app reads each entry of that list as a short form of
+ *  `format=` too: a call `text=x` or `json` without `format=` is turned into `format=text` / `format=json` and the parameter never reaches
+ *  the handler (measured 2026-12-04, Obsidian 1.16.0, obsidian-shell `docs/messungen/2026-12-04-parameter-names.md`). So no action
+ *  takes a parameter of one of these names. */
+export const CLI_FORMATS = ["json", "text"] as const;
+export type CliFormat = (typeof CLI_FORMATS)[number];
 
 export interface CliError {
   code: CliErrorCode;
@@ -676,7 +681,7 @@ export function validateCliStatus(value: unknown): string[] {
 // ── describing actions ──────────────────────────────────────────────────────────────────────────────────────────────────
 
 const RESERVED_SPEC: Record<keyof typeof CLI_PARAM, { value?: string; description: string }> = {
-  format: { value: "json|text", description: "Answer as a JSON envelope (json) or as readable text (text, the default)." },
+  format: { value: CLI_FORMATS.join("|"), description: "Answer as a JSON envelope (json) or as readable text (text, the default)." },
   path: { value: "<vault-path>", description: "Target: one file, as an exact path from the vault root." },
   file: { value: "<name>", description: "Target: one file, resolved like a wikilink." },
   folder: { value: "<vault-path>", description: "Scope: a folder with its subfolders." },
@@ -770,6 +775,7 @@ export function validateCliActions(pluginId: string, specs: readonly CliActionSp
       if (typeof p.name !== "string" || !NAME_RE.test(p.name)) d.push(`${pl}: the name is not lowercase letters, digits and hyphens`);
       else if (RESERVED.includes(p.name)) d.push(`${pl} is reserved by the contract`);
       else if (p.name === CLI_VAULT_PARAM) d.push(`${pl} belongs to the CLI, which selects the vault with it in front of the command`);
+      else if ((CLI_FORMATS as readonly string[]).includes(p.name)) d.push(`${pl} is read by the CLI as a short form of ${CLI_PARAM.format}= and never reaches the action`);
       if (names.includes(p.name)) d.push(`${pl} is listed twice`);
       names.push(p.name);
       if (typeof p.description !== "string" || p.description.trim() === "") d.push(`${pl} has no description`);
@@ -935,6 +941,20 @@ export function cliNumberParam(
   const kind = o.whole === true ? "a whole number" : "a number";
   const range = o.min !== undefined && o.max !== undefined ? ` from ${o.min} to ${o.max}` : o.min !== undefined ? ` from ${o.min} up` : o.max !== undefined ? ` up to ${o.max}` : "";
   throw new CliActionError("usage", `parameter "${name}" has to be ${kind}${range}, got "${oneLine(text).slice(0, 40)}"`);
+}
+
+/**
+ * A choice an action takes as a parameter (`mode=title`), from the checked values of a call: the fallback when the parameter was not
+ * given, otherwise the given text, which has to be exactly one of `choices` (case as written). Anything else (another word, an empty
+ * value, the `true` of a parameter given without a value) throws the `usage` error of the contract and lists the choices.
+ */
+export function cliChoiceParam<T extends string>(values: Readonly<Record<string, string>>, name: string, choices: readonly T[], fallback: T): T {
+  const raw = own(values, name);
+  if (raw === undefined) return fallback;
+  const text = typeof raw === "string" ? raw : "";
+  const hit = choices.find((c) => c === text);
+  if (hit !== undefined) return hit;
+  throw new CliActionError("usage", `parameter "${name}" has to be one of ${choices.join(", ")}, got "${oneLine(text).slice(0, 40)}"`);
 }
 
 /** A text of someone else's making (a model name, a folder from the settings) as a value the status command may show: one line,

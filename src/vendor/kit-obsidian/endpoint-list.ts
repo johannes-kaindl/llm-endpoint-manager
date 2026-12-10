@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.136.0, src/obsidian/endpoint-list.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.145.0, src/obsidian/endpoint-list.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /* Geordneter Endpunkt-Fallback-Listen-Editor: eine Setting-Zeile je Endpunkt (URL ·
  * Schlüssel · Modell-Override · „zuerst verwenden" · entfernen) plus Adder-Zeile,
  * Status-Icon, Rollenzeile, Drittanbieter-Hinweis und Preset-Knöpfe.
@@ -99,6 +99,9 @@ export interface EndpointListOptions<T extends EndpointConfig = EndpointConfig> 
    *  Server). Embedding-Listen setzen `false`: ein Index braucht ein benanntes Modell, eine Zeile ohne Modell zeigt dort nur den
    *  Platzhalter „—“ und sie verschwindet, sobald ein Modell gewählt ist. */
   allowEmptyModel?: boolean;
+  /** Seit Welle 45: gilt für die Adresse dieser Zeile die Eingabe-Prüfung auf `http://` oder `https://` (Warn-Dreieck)? Vorgabe `true`. Eine Zeile ohne HTTP-Ziel
+   *  (Apple Intelligence über Kurzbefehle, `apple-shortcuts://on-device`) antwortet `false` und zeigt kein Dreieck. Gefragt wird mit der Zeile, wie sie jetzt in der Liste steht. */
+  checksUrl?(cfg: T): boolean;
   /** Seit 0.67.0: bedient diese Zeile nur die Suche (der Consumer weiß es, die Rolle erfindet es nicht)? Dann trägt sie die Rolle `search-only`
    *  (code-kit 0.36.0) statt `skipped-model`: die Zeile, die die Suche bedient, soll nicht „übersprungen, Modell passt nicht“ zeigen. Vorrang
    *  `active` > `unreachable` > `search-only` > `skipped-model` > `standby`. Gefragt wird mit der Zeile, wie sie jetzt in der Liste steht. Fehlt die
@@ -579,7 +582,7 @@ export function buildEndpointList<T extends EndpointConfig = EndpointConfig>(opt
           }
         });
         // Eingabe-Prüfung: nicht-blockierendes Warn-Icon (WCAG-Form + Tooltip)
-        const warnings = validateEndpointInput(ep);
+        const warnings = opts.checksUrl?.(currentOf()) === false ? [] : validateEndpointInput(ep);
         if (warnings.length) {
           warnIcon = (actionsEl ?? s.controlEl).createSpan({ cls: "okit-ep-warn" });
           setIcon(warnIcon, "alert-triangle");
@@ -729,8 +732,8 @@ export const ENDPOINT_LIST_CSS = `
   min-width: 8em;
 }
 .okit-ep-row > .setting-item-control input[type="password"] {
-  flex-basis: 6em;
-  min-width: 5em;
+  flex-basis: 10em;
+  min-width: 10em;
 }
 /* Modell-Platz, Aktionsknöpfe (nach oben, Papierkorb) und Hinweis-Icons sitzen in einem Block
    (okit-ep-tail, darin okit-ep-actions): die Felder dürfen umbrechen, der Block bleibt zusammen
@@ -738,8 +741,9 @@ export const ENDPOINT_LIST_CSS = `
    Adresse und Modell-ID sind die Hauptinformation der Zeile: eine abgeschnittene Adresse oder ID
    liest sich wie ein anderer Port oder ein anderes Modell. Deshalb behält die Adresse 12em und
    der Modell-Platz mindestens 12em (Basis 14em, reicht für eine typische ID wie
-   qwen/qwen3.8-27b); zuerst gibt das Schlüsselfeld nach (Basis 6em, leer zeigt es nur einen
-   Platzhalter). Eine längere ID endet mit einer Ellipse, die Auswahlliste zeigt sie voll. */
+   qwen/qwen3.8-27b); das Schlüsselfeld bekommt mindestens 10em (rund 130 px bei 13 px Schrift): sein
+   Platzhalter „API key (optional)" misst 107 px und lief bei 5em bis 6em abgeschnitten aus dem Feld
+   (gemessen Welle 36 und 42); wird die Zeile zu schmal, bricht eher das Feld um, als dass es zuschneidet. Eine längere ID endet mit einer Ellipse, die Auswahlliste zeigt sie voll. */
 .okit-ep-row > .setting-item-control > .okit-ep-tail {
   display: flex;
   align-items: center;

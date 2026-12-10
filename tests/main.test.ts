@@ -45,8 +45,6 @@ describe("LlmEndpointManagerPlugin (Verdrahtung)", () => {
   });
   it("styles.css trägt jede vendorte Stylesheet-Konstante des Kits", () => {
     expect(findVendoredCss("src/vendor").map((v) => v.name)).toContain("LLM_ENDPOINT_MANAGER_CSS");
-    // Ausnahme SETTING_BODY_HOST_CSS (Kit 0.117.0): die App-CSS gibt .lem-keychain-status, .lem-consumers-empty und .lem-row-note schon eigenen
-    // Seitenabstand, mit der Konstante käme er doppelt. Ohne sie sieht der Block aus wie bisher. Fällt, sobald `css.ts` im Kit angeglichen ist.
-    expect(missingKitCss("src/vendor", readFileSync("styles.css", "utf8"))).toEqual(["SETTING_BODY_HOST_CSS"]);
+    expect(missingKitCss("src/vendor", readFileSync("styles.css", "utf8"))).toEqual([]);
   });
 });

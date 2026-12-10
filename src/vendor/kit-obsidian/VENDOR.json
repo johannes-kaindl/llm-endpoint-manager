@@ -1,7 +1,7 @@
 {
   "source": "obsidian-kit",
-  "version": "0.136.0",
-  "sha": "1d73562",
+  "version": "0.145.0",
+  "sha": "1ed11c0",
   "vendored": "confirm.ts, settings_walker.ts, setting-body-host.ts, folder-suggest.ts, help-setting.ts, shortcuts-bridge.ts, clock.ts, keep-view.ts, settings-overview.ts, status-indicator.ts, secrets.ts, request.ts, plugin-language.ts, backend-probe.ts, cli-actions.ts, endpoint-list.ts, model-picker.ts, endpoint-secrets.ts, endpoint-status-text.ts",
   "note": "Verbatim snapshot. Never hand-edit. Pins in tools/kit-sync.json, re-vendor via tools/sync-kit.sh (zentrales kit-sync im Dach). version/sha gelten AUSSCHLIESSLICH fuer die unter \"vendored\" gelisteten Dateien. clipboard.ts, endpoint-list.ts, model-picker.ts und stable-writer.ts tragen EINE mechanische Abweichung: kit-interne Importe ../vendor/code-kit/{pure,web}/ sind auf ../kit/ umgeschrieben (Vendor-Layout). Bei jedem Re-Vendoring reproduzieren; sonst darf nichts abweichen. Praezedenz: vim-dojo, markdown-presentation, vault-crews, kuro-gamification. Eigene Ablage neben src/vendor/kit/, weil diese Module \"obsidian\" importieren.",
   "license": "AGPL-3.0-or-later"

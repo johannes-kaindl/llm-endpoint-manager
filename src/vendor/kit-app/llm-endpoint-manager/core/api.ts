@@ -1,5 +1,7 @@
-// vendored from obsidian-kit@0.136.0, src/apps/llm-endpoint-manager/core/api.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.145.0, src/apps/llm-endpoint-manager/core/api.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { createModelListCache } from "../../../kit/model-list-cache";
+import { redactKeys } from "../../../kit/redact";
+import { errorMessage } from "../../../kit/error-message";
 import type { SecretStore } from "../../../kit/secrets";
 import type { EndpointConfig } from "../../../kit/endpoint_config";
 import { normalizeEndpoint } from "../../../kit/endpoint";
@@ -49,6 +51,9 @@ function toApiEndpoint(e: ManagedEndpoint, secrets: SecretStore): ApiEndpoint {
   return out;
 }
 
+/** `message` ist Anzeige, nicht tragend (Vertrag `ApiError`): wer verzweigt, liest `error`. Ein Eintrag, den der Aufrufer wegen seines Transports nicht sehen darf, liest sich wie eine unbekannte ID. */
+const notFound = (): ApiError => ({ error: "not-found", message: "no endpoint with this id for this caller" });
+
 function toResolved(m: Materialized): ResolvedEndpoint {
   const out: ResolvedEndpoint = { id: m.ep.id, label: m.ep.label, config: m.config };
   if (m.ep.model) out.defaultModel = m.ep.model;
@@ -87,13 +92,13 @@ export function createManagerApi(deps: ApiDeps): ManagerApiHandle {
       record(opts?.caller);
       const e = find(id);
       // Ein Endpunkt, den der Aufrufer nicht sprechen will (oder dessen Transport er nie angefordert hat), ist für ihn nicht da.
-      if (!e || !materializable(e, opts?.transports)) return { error: "not-found" };
+      if (!e || !materializable(e, opts?.transports)) return notFound();
       const m = materialize(e, token);
       return await Promise.resolve("error" in m ? m : toResolved(m));
     },
     async modelList(id, opts) {
       const e = find(id);
-      if (!e) return { error: "not-found" };
+      if (!e) return notFound();
       const m = materialize(e, token);
       if ("error" in m) return m;
       const key = normalizeEndpoint(e.url);
@@ -124,9 +129,11 @@ export function createManagerApi(deps: ApiDeps): ManagerApiHandle {
       // `list()`/`get()` ruft, soll `hasSecret` des gerade importierten Endpunkts schon sehen.
       try {
         for (const s of out.secrets) deps.secrets.set(s.secretId, s.value);
-      } catch {
+      } catch (err) {
         notifyChanged();
-        return { error: "secret-missing" } satisfies ApiError;
+        // Der Grund kommt aus einem fremden Wurf und könnte den Wert wiederholen: Tokens maskieren.
+        const reason = redactKeys(errorMessage(err), out.secrets.map((s) => s.value));
+        return { error: "secret-missing", message: `the token could not be written to the keychain: ${reason}` } satisfies ApiError;
       }
       notifyChanged();
       return out.result satisfies ImportResult;

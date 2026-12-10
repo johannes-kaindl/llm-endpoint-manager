@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.136.0, src/apps/llm-endpoint-manager/obsidian/settings-tab.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.145.0, src/apps/llm-endpoint-manager/obsidian/settings-tab.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Einstellungen, deklarativ: `getSettingDefinitions()` gibt die Seite der Kit-Übersicht (`settings-overview`) zurück, Hilfe-Zeile zuerst (UI-STANDARD § 8), die Überschriften sind die festen Bereichsnamen des Kits.
 // Zuordnung: Endpunkte, Modelle und API-Tokens → Verbindung (alles, was den Zugang zu den Servern ausmacht); „Plugins, die diese Endpunkte nutzen“ (Protokoll der letzten Aufrufer, rein lesend) → Erweitert (Diagnose).
 // Vier Zeilen liegen unter der Schwelle von 20: eine Seite mit zwei Abschnitten, keine Unterseiten. Alle Zeilen sind `render`-Hatches; jede Änderung ihres Zustands zeichnet über `refreshUi()` (`refreshSettingsTab`) neu.
@@ -208,6 +208,8 @@ export class LlmEndpointManagerSettingTab extends PluginSettingTab {
       reconnect: () => { this.ctl.handle.reachability.clear(); return Promise.resolve(); },
       rerender: () => { this.refreshUi(); },
       presets: PRESETS.map((p) => ({ label: p.label, url: p.url })),
+      // Die Apple-Zeile hat kein HTTP-Ziel (`apple-shortcuts://on-device`): die Prüfung auf http(s) gilt dort nicht.
+      checksUrl: (cfg) => cfg.transport !== "shortcuts",
       secret: this.secretHook(),
       modelContext: {
         load: (cfg) => {
@@ -383,7 +385,7 @@ export class LlmEndpointManagerSettingTab extends PluginSettingTab {
   private renderModelsAndBackend(setting: Setting): void {
     const host = settingBodyHost(setting);
     for (const ep of this.ctl.settings.endpoints) {
-      new Setting(host).setName(ep.label).setHeading();
+      new Setting(host).setName(ep.label).setHeading().setClass("lem-model-head");
       // apple-shortcuts hat weder eine Sampling-Familie (FamilyId ist an code-kits
       // Request-Tuning-Vertrag gekoppelt, den dieser Provider nicht bedient — keine
       // Sampling-Parameter, kein HTTP-Backend) noch eine per HTTP erkennbare Backend-Software.

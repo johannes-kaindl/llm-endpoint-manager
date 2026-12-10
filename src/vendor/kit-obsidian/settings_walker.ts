@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.136.0, src/obsidian/settings_walker.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.145.0, src/obsidian/settings_walker.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // obsidian-kit/src/obsidian/settings_walker.ts
 //
 // Der Walker, der eine `SettingDefinitionItem[]`-Struktur mit der klassischen Setting-API zeichnet, und die Helfer zum Neuzeichnen eines Einstellungs-Tabs.
@@ -48,6 +48,12 @@ function parseNumberInput(raw: string, min?: number, max?: number): number | und
   if (min !== undefined && n < min) return undefined;
   if (max !== undefined && n > max) return undefined;
   return n;
+}
+
+/** Bindet Zahl und Einheit mit einem geschützten Leerzeichen („20 mm“ → „20\u00A0mm“): am Handy (402 px) bricht der Wert eines Reglers sonst zwischen Zahl und Einheit in zwei Zeilen
+ *  (gemessen 2026-12-02 an paperize: 20 mm, 11 pt und 100 % je 34 × 34 px statt einer Zeile). Nur ein Leerzeichen zwischen einer Ziffer und dem folgenden Nicht-Leerraum; alles andere bleibt. */
+export function bindUnit(text: string): string {
+  return text.replace(/(\d) (?=\S)/g, "$1\u00A0");
 }
 
 // `settingBodyHost` liegt seit 0.89.0 in setting-body-host.ts (Welle 34, Paket 6); der Re-Export haelt bestehende Importe und Vendorings dicht.
@@ -188,7 +194,7 @@ export function renderSettingDefinitions(
       case "slider": {
         const fmt = control.displayFormat;
         const label = (v: number): void => {
-          if (fmt) setting.setName(`${name}: ${fmt(v)}`);
+          if (fmt) setting.setName(`${name}: ${bindUnit(fmt(v))}`);
         };
         label(current as number);
         setting.addSlider((s) =>

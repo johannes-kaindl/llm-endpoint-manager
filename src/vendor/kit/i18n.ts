@@ -1,4 +1,4 @@
-// vendored from code-kit@0.115.0, src/ts/pure/i18n.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.120.0, src/ts/pure/i18n.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // i18n-Engine (EN/DE) — pure (kein obsidian-/DOM-Import, PROF-OBS-03/04).
 // Implementiert PROF-OBS-07 (_docs/docs/obsidian-i18n.md). Die Strings sind plugin-eigen
 // und werden via defineStrings() injiziert; die Sprach-Detektion lebt in der obsidian-Schicht
@@ -87,4 +87,28 @@ export function tOr(key: string, fallback: string, ...args: (string | number)[])
 export function tOr(key: string, fallback: string, ...args: (string | number | I18nVars)[]): string {
   const raw = lookup(key);
   return raw === undefined ? fallback : fill(raw, args);
+}
+
+/** Count form: `<base>.one` for exactly 1, else `<base>.many`; `{0}` is the number, further positions follow from `rest` (`tn("notice.repaired", 3, "x")` fills
+ *  `notice.repaired.many` with `{0}` = 3, `{1}` = "x"). `0`, `2`, `-1`, `1.5` and `NaN` are `many`: the two forms are English and German, which only
+ *  tell 1 from the rest. A language with more forms needs more keys, not another rule here. A missing `<base>.one` or `<base>.many` is missing like any key
+ *  (`t` falls back to English, then to the key text itself: the caller sees `notice.repaired.many`).
+ *  Origin (Welle 45, k1): `tn` of obsidian-kit `apps/filename-sanitizer/strings.ts:267`, `apps/shadow-tree/strings.ts:120`, `apps/docs-mirror/strings.ts:263`
+ *  (typed, see {@link typedI18n}) and `apps/settings-assistant/core/plural.ts:4` (took `n` only). Four carriers, one rule; the output is the same on every input
+ *  (positions are filled by `String()` whether the number arrives as a number or as a string). */
+export function tn(base: string, n: number, ...rest: (string | number)[]): string {
+  return t(`${base}.${n === 1 ? "one" : "many"}`, n, ...rest);
+}
+
+/** The base of every key that has a `.one` form: `"a.one" | "a.many" | "b"` → `"a"`. */
+export type PluralBase<K extends string> = K extends `${infer B}.one` ? B : never;
+
+/** `t` and `tn` that take only the keys of one string table, so a typo is a compile error: `const { t, tn } = typedI18n<keyof typeof STRINGS_EN>()`.
+ *  No state of its own: both go through the one dictionary `defineStrings` set. `tn` takes only a base that has a `.one` key in `K`.
+ *  Origin (Welle 45, k1): the typed `t` and `tn` of obsidian-kit `apps/docs-mirror/strings.ts:257`; at run time this is `{ t, tn }` of this module. */
+export function typedI18n<K extends string>(): {
+  t: (key: K, ...args: (string | number)[]) => string;
+  tn: (base: PluralBase<K>, n: number, ...rest: (string | number)[]) => string;
+} {
+  return { t: (key, ...args) => t(key, ...args), tn: (base, n, ...rest) => tn(base, n, ...rest) };
 }

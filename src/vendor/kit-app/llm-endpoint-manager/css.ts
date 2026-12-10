@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.136.0, src/apps/llm-endpoint-manager/css.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.145.0, src/apps/llm-endpoint-manager/css.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Das Stylesheet des Managers (Präfix `lem-` plus die Zusatzzeile `okit-ep-extra` der Endpunkt-Liste): nur Theme-Variablen, kein `!important`, kein `:has()`. Das Plugin setzt `styles.css` aus `ENDPOINT_LIST_CSS` und dieser Konstante zusammen (Store-Artefakt). */
 export const LLM_ENDPOINT_MANAGER_CSS = `/* Zusatzzeile je Endpunkt (Label, Protokoll, Fähigkeiten, aktiv) — okit-ep-extra kommt aus dem Kit. */
 .okit-ep-extra .setting-item { border: none; padding: 4px 0; }
@@ -34,6 +34,9 @@ export const LLM_ENDPOINT_MANAGER_CSS = `/* Zusatzzeile je Endpunkt (Label, Prot
 
 /* Schlüsselbund-Status und Konsumenten-Leerzustand: Typografie wie die Nachbartexte (Review-Fund 11). */
 .lem-keychain-status, .lem-consumers-empty, .lem-row-note { font-size: var(--font-ui-small); color: var(--text-muted); padding: var(--size-4-3) calc(var(--size-4-4) + var(--size-2-2)); }
+/* Im Block-Wirt der Kartengruppe gibt SETTING_BODY_HOST_CSS den Seitenabstand (die styles.css des Plugins trägt die Konstante): der eigene käme doppelt. */
+.setting-group .okit-setting-body .lem-keychain-status, .setting-group .okit-setting-body .lem-consumers-empty, .setting-group .okit-setting-body .lem-row-note { padding-inline: 0; }
+.setting-group .okit-setting-body .setting-item-heading.lem-model-head { padding-inline: 0; }
 
 /* Knopfreihe der Vorlagen unter der Endpunkt-Liste: bricht um, statt am rechten Rand abgeschnitten zu werden (sechs Knöpfe seit der Claude-Vorlage). */
 .lem-presets .setting-item-control { flex-wrap: wrap; justify-content: flex-start; }

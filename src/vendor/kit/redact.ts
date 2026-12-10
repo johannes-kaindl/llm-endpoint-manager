@@ -1,4 +1,4 @@
-// vendored from code-kit@0.115.0, src/ts/pure/redact.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.120.0, src/ts/pure/redact.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // uebernommen aus ghostline/src/core/context.ts (redactText) und settings-assistant/src/core/secrets.ts (redactFields), 2026-10-09; vault-crews/src/core/redact.ts und llm-lab/src/core/redact_secrets.ts + redact_pii.ts (redactKeys, redactKeysInValue, createPiiRedactor), 2026-10-10
 import { escapeRegExp } from "./regexp-escape";
 /** Redaction of secrets, in two entry points (plus a reversible session for text): over free
@@ -447,12 +447,25 @@ export interface RedactFieldsOptions {
   text?: RedactRules;
 }
 
+/** `name`, or `name#2`, `name#3` … when `obj` already owns it: two names that collapse to the same rewritten text must not lose a value. */
+function uniqueName(obj: object, name: string): string {
+  if (!Object.prototype.hasOwnProperty.call(obj, name)) return name;
+  for (let i = 2; ; i++) {
+    const n = `${name}#${i}`;
+    if (!Object.prototype.hasOwnProperty.call(obj, n)) return n;
+  }
+}
+
 /** Copy of `value` with every secret value replaced by {@link REDACTED}; `redacted` lists the
  *  dotted paths replaced. The input is not mutated.
  *
  *  With `opts.text` the string leaves are scanned as well (Welle 40, order of settings-assistant `redact-values.ts`, which carried this walk locally):
  *  a leaf with at least one hit is rewritten by {@link redactText} and its path is reported. `redacted` lists the NAME hits first, then the TEXT hits,
- *  each in walk order. A path appears once: a leaf blanked by name is {@link REDACTED}, no text rule reads it again. A top-level string reports the path `""`. */
+ *  each in walk order. A path appears once: a leaf blanked by name is {@link REDACTED}, no text rule reads it again. A top-level string reports the path `""`.
+ *
+ *  Property NAMES (Welle 45): with `opts.text` the name of every property is read by the same rules. A key-shaped name (`sk-proj-…` as the key of a provider
+ *  map) is rewritten (`[redacted-token]`); the rewritten name is what the output, the child paths and `redacted` carry, so the original never leaves the
+ *  function. Two names that collapse to the same text stay two entries (`name`, `name#2`). A name blanked by the name rule is rewritten the same way when it is key-shaped (`auth_sk-proj-…`). */
 export function redactFields(value: Json, opts: RedactFieldsOptions = {}): { value: Json; redacted: string[] } {
   const redacted: string[] = [];
   const textHits: string[] = [];
@@ -468,9 +481,19 @@ export function redactFields(value: Json, opts: RedactFieldsOptions = {}): { val
     if (!isJsonObject(v)) return v;
     const out: { [k: string]: Json } = {};
     for (const [k, x] of Object.entries(v)) {
+      // Welle 45 (k1): the NAME is text too. A key-shaped property name (`sk-proj-…` as a key of a provider map) is rewritten by the same rules, also when
+      // the name rule blanks the value (`auth_sk-proj-…`); the unique rewritten name is what the output, the child paths and the report carry.
+      let name = k;
+      let nameHit = false;
+      if (rules) {
+        const r = redactText(k, rules);
+        if (r.count > 0) { name = r.text; nameHit = true; }
+      }
+      const unique = uniqueName(out, name);
       // defineProperty statt Zuweisung: ein geparster Schlüssel "__proto__" bleibt Datum und setzt keinen Prototyp.
-      if (isSecretValue(k, x)) { Object.defineProperty(out, k, { value: REDACTED, enumerable: true, writable: true, configurable: true }); redacted.push([...path, k].join(".")); }
-      else Object.defineProperty(out, k, { value: walk(x, [...path, k]), enumerable: true, writable: true, configurable: true });
+      if (isSecretValue(k, x)) { Object.defineProperty(out, unique, { value: REDACTED, enumerable: true, writable: true, configurable: true }); redacted.push([...path, unique].join(".")); continue; }
+      if (nameHit) textHits.push([...path, unique].join("."));
+      Object.defineProperty(out, unique, { value: walk(x, [...path, unique]), enumerable: true, writable: true, configurable: true });
     }
     return out;
   };
