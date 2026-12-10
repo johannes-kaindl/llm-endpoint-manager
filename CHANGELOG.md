@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Fixed
+
+- Republishes 0.14.1 so that the community store can verify the release. No changes to the plugin itself.
+
 ## [0.14.1] — 2026-12-10
 
 ### Changed
