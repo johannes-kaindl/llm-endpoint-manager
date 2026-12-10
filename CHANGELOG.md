@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.14.1] — 2026-12-10
+
 ### Changed
 
 - Errors returned by the plugin API now carry a message that explains the reason.
