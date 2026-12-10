@@ -255,13 +255,13 @@ async function main(): Promise<void> {
     }
     if (want("models")) {
       const box = await ausschnitt(settingsWin, {
-        scrollTo: "nameEl('Models')", von: "nameEl('Models')", bis: "nameEl('Backend', 0).closest('.setting-item')", width: 712, padBottom: 12,
+        scrollTo: "document.querySelector('.vertical-tab-content .setting-item-heading.lem-model-head') ?? nameEl('LM Studio (desktop)')", von: "document.querySelector('.vertical-tab-content .setting-item-heading.lem-model-head') ?? nameEl('LM Studio (desktop)')", bis: "nameEl('Backend', 0).closest('.setting-item')", width: 712, padBottom: 12,
       });
       await aufnehmen(settingsWin, "models.png", box, outDir);
     }
     if (want("consumers")) {
       const box = await ausschnitt(settingsWin, {
-        scrollTo: "nameEl('API tokens')", von: "nameEl('API tokens')", bis: "nameEl('Notes Assistant').closest('.setting-item')", width: 712, padBottom: 4,
+        scrollTo: "document.querySelector('.lem-keychain-status')", von: "document.querySelector('.lem-keychain-status')", bis: "nameEl('Notes Assistant').closest('.setting-item')", width: 712, padBottom: 4,
       });
       await aufnehmen(settingsWin, "consumers.png", box, outDir);
     }
