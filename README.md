@@ -85,11 +85,12 @@ The plugin adds commands to Obsidian's command line interface (it has to be swit
 | `llm-endpoint-manager:list` | `id=` (alone), or `capability=`, `transports=`, `limit=` (default 50) | Reads: the endpoints in the order of priority. Without `transports=` every endpoint is listed, the Claude and Apple Intelligence ones too |
 | `llm-endpoint-manager:models` | `id=` (required), `force`, `limit=` (default 200) | Reads the model list of one endpoint; answered from the cache of the session unless `force` is given |
 | `llm-endpoint-manager:check` | `id=` (optional) | Asks every endpoint, switched-off ones too, whether it answers; without `id=` it also names the endpoint a plugin asking for chat would get |
+| `llm-endpoint-manager:inspect` | `id=` (required) | Reads what the server says about the default model of the endpoint: context length (loaded and maximum) and whether it is a chat or an embedding model, including a note when **embedding** is switched on for a chat model |
 | `llm-endpoint-manager:move-to-front` | `id=` (required), `dry-run` | The same as **Use first**: changes the order of the list. Writes the settings of the plugin (`data.json`), no note |
 
-**What leaves the app.** No answer carries a token. In an address, credentials before the `@`, the query, the fragment and path parts longer than 24 characters are left out. A stored token or a credential from an address that a server echoes back is masked, as are texts that look like a key; a token shorter than 8 characters is not recognised in such an echo. `models` and `check` send the stored token to the server of the endpoint, as the settings tab does, and load no model. `check` keeps nothing; `models` fills the model cache of the session.
+**What leaves the app.** No answer carries a token. In an address, credentials before the `@`, the query, the fragment and path parts longer than 24 characters are left out. A stored token or a credential from an address that a server echoes back is masked, as are texts that look like a key; a token shorter than 8 characters is not recognised in such an echo. `models`, `check` and `inspect` send the stored token to the server of the endpoint, as the settings tab does, and load no model. `check` keeps nothing; `models` fills the model cache of the session.
 
-**Waiting.** `models` and `check` wait for the servers: every request has a limit of 5 seconds, and the command waits at most 60 seconds in total and then ends with an error. Setting a token, adding, importing or removing endpoints stays in the app.
+**Waiting.** `models`, `check` and `inspect` wait for the servers: every request has a limit of 5 seconds, and the command waits at most 60 seconds in total and then ends with an error. Setting a token, adding, importing or removing endpoints stays in the app.
 
 The examples come from a test run against a stand-in server with invented endpoints:
 
