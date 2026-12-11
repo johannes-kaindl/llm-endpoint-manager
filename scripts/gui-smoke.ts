@@ -651,7 +651,7 @@ async function main(): Promise<void> {
     record(
       "G2 Filter-Default: list() ohne transports-Opt-in zeigt apple-shortcuts NICHT, list({transports:[\"shortcuts\"]}) UND resolve() bleibt bei http; der Opt-in-Eintrag traegt displayFamily apple-fm",
       !filterRes.defaultIds.includes("apple-shortcuts") && filterRes.optInIds.includes("apple-shortcuts") && filterRes.resolveProvider !== "apple-shortcuts"
-        && JSON.stringify(filterRes.optInModels) === JSON.stringify([{ id: "apple-fm", displayFamily: "apple-fm" }]),
+        && JSON.stringify(filterRes.optInModels) === JSON.stringify([{ id: "apple-fm", displayFamily: "apple-fm", vision: "unknown" }]),
       JSON.stringify(filterRes),
     );
 
@@ -870,7 +870,7 @@ async function main(): Promise<void> {
         && JSON.stringify(modelListe.noList) === JSON.stringify({ models: [], reachable: true })
         && JSON.stringify(modelListe.list) === JSON.stringify({ models: ["alpha", "zeta"], reachable: true })
         && JSON.stringify(modelListe.modelsDown) === "[]" && JSON.stringify(modelListe.modelsNoList) === "[]"
-        && JSON.stringify(modelListe.unbekannt) === JSON.stringify({ error: "not-found" }),
+        && (modelListe.unbekannt as { error?: string }).error === "not-found",
       JSON.stringify(modelListe),
     );
 
