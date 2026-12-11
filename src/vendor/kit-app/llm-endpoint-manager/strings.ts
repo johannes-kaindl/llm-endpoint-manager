@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.145.0, src/apps/llm-endpoint-manager/strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.149.0, src/apps/llm-endpoint-manager/strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Texte des LLM Endpoint Managers (UI-STANDARD §10): EN kanonisch, DE vollständig. Schlüsselmengen prüft `tests/apps/llm-endpoint-manager/strings.test.ts`; registriert werden sie in `mountLlmEndpointManager`. */
 export const LLM_ENDPOINT_MANAGER_STRINGS_EN: Record<string, string> = {
   "plugin.name": "LLM Endpoint Manager",

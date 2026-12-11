@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.145.0, src/obsidian/settings-overview.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.149.0, src/obsidian/settings-overview.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** settings-overview — die ganze Einstellungsseite aus benannten Bereichen (Einstellungs-Angleichung Runde 1, 2026-12-05).
  *
  *  Vertrag: `settingsOverviewDefinitions({ help, areas, lang?, texts? }) → SettingDefinitionItem[]`, das Ergebnis von `getSettingDefinitions()` im Ganzen.
@@ -196,6 +196,8 @@ function warningRow(area: Area, texts: SettingsOverviewTexts): SettingDefinition
       setting.setName("").setDesc(shortValue(area));
       setting.settingEl.addClass("okit-overview-warning");
       paintStatus(buildStatus(setting.nameEl), "warning", texts.warning);
+      // Obsidian verwendet das Element beim Neuzeichnen für eine andere Zeile; ohne Aufräumen trüge die die Klasse weiter (gesehen 1.15.1).
+      return () => { setting.settingEl.removeClass("okit-overview-warning"); };
     },
   };
 }
@@ -268,8 +270,24 @@ function section(area: Area, texts: SettingsOverviewTexts): SettingDefinitionIte
   return [lead, plainBlock({ own: follower }), ...tail];
 }
 
+/** Obsidians Einstellungssuche ruft `name.toLowerCase()` an jeder Blattzeile: eine Zeile ohne `name` lässt jede Suche werfen, auch nach Kern-Einstellungen (gemessen 1.15.1 an local-image-generator 0.27.0).
+ *  Der Typ verlangt `name`, ein Träger mit lockerem Objekt liefert ihn trotzdem nicht. Kopiert wird nur, was sich ändert; alle übrigen Definitionen bleiben dieselben Objekte. */
+function named(item: SettingDefinitionItem): SettingDefinitionItem {
+  const def = item as { type?: string; name?: unknown; items?: SettingDefinitionItem[] };
+  if (Array.isArray(def.items)) {
+    const items = def.items.map(named);
+    return items.some((child, i) => child !== def.items?.[i]) ? ({ ...item, items } as SettingDefinitionItem) : item;
+  }
+  if (def.type !== undefined || typeof def.name === "string") return item;
+  return { ...item, name: "" };
+}
+
 /** Die ganze Einstellungsseite: Hilfe-Zeile, dann Unterseiten (ab {@link SETTINGS_PAGE_THRESHOLD} Zeilen) oder Abschnitte. Rein aus den Angaben gebaut, bei jedem `getSettingDefinitions()` neu aufzurufen. */
 export function settingsOverviewDefinitions(opts: SettingsOverviewOptions): SettingDefinitionItem[] {
+  return pageDefinitions(opts).map(named);
+}
+
+function pageDefinitions(opts: SettingsOverviewOptions): SettingDefinitionItem[] {
   const texts = resolveSettingsOverviewTexts({ lang: opts.lang });
   const help = "repo" in opts.help ? helpSettingDefinitionFor({ ...opts.help, lang: opts.help.lang ?? opts.lang }) : helpSettingDefinition(opts.help);
   const areas = arrange(opts.areas, texts);

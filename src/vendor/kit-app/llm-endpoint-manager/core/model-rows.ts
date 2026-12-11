@@ -1,7 +1,8 @@
-// vendored from obsidian-kit@0.145.0, src/apps/llm-endpoint-manager/core/model-rows.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.149.0, src/apps/llm-endpoint-manager/core/model-rows.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { familyFromName, type FamilyId, type ModelFamilyId } from "../../../kit/sampling-profiles";
 import type { ApiModelInfo } from "../../../kit/endpoint-source";
 import type { ManagedEndpoint } from "./model";
+import { modelTraits } from "../../../kit/capabilities";
 
 export interface ModelRow { id: string; family?: FamilyId; displayFamily?: ModelFamilyId; suggested: FamilyId | null; aliasOf?: string }
 
@@ -20,6 +21,20 @@ export function modelRows(listed: string[], stored: ApiModelInfo[] | undefined):
   for (const s of stored ?? []) push(s.id, s);
   for (const id of listed) push(id);
   return out;
+}
+
+/** Die Tabelle, wie die API sie herausgibt: je Zeile `vision` aus Familie und Alias (code-kit `modelTraits`). Familie wie `describeModel`:
+ *  die der Zeile des Alias-Ziels vor der eigenen. Beim Namen zählt zuerst das Alias-Ziel (das wird gesendet), sagt es nichts, der eigene.
+ *  Gibt neue Zeilen zurück; `vision` wird nie gespeichert. */
+export function withVision(models: readonly ApiModelInfo[]): ApiModelInfo[] {
+  return models.map((m) => {
+    const sent = m.aliasOf || m.id;
+    const target = sent === m.id ? m : models.find((x) => x.id === sent);
+    const family = target?.family ?? m.family ?? target?.displayFamily ?? m.displayFamily;
+    let vision = modelTraits(sent, family).vision;
+    if (vision === "unknown" && sent !== m.id) vision = modelTraits(m.id, family).vision;
+    return { ...m, vision };
+  });
 }
 
 export function setModelMeta(

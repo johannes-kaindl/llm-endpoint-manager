@@ -1,4 +1,4 @@
-// vendored from code-kit@0.120.0, src/ts/pure/redact.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.123.0, src/ts/pure/redact.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // uebernommen aus ghostline/src/core/context.ts (redactText) und settings-assistant/src/core/secrets.ts (redactFields), 2026-10-09; vault-crews/src/core/redact.ts und llm-lab/src/core/redact_secrets.ts + redact_pii.ts (redactKeys, redactKeysInValue, createPiiRedactor), 2026-10-10
 import { escapeRegExp } from "./regexp-escape";
 /** Redaction of secrets, in two entry points (plus a reversible session for text): over free
@@ -75,12 +75,20 @@ const KEY_RULE: readonly [RegExp, string] = [/(^|[^a-z])((?:sk|rk|pk|ghp|gho|git
 const GLUED_LONG_KEY_RULE: readonly [RegExp, string] = [/(?:ghp|gho|github_pat|xoxb|xoxp)[-_][A-Za-z0-9_-]{12,}/g, "[redacted-token]"];
 const AKIA_RULE: readonly [RegExp, string] = [/(^|[^A-Z])(AKIA[0-9A-Z]{16})\b/g, "[redacted-token]"];
 
-/** Keys, tokens, Bearer headers and PEM private-key blocks. */
+// A JSON Web Token (Welle 46): a base64url header (`eyJ` is base64 of `{"`, the smallest header `{"alg":"HS256"}` has 20 characters), a payload and a
+// signature, joined by dots; read after any character. The match takes the whole run from its `eyJ` and the dotted part only when it is there (group 1),
+// so no run is read again from a later `eyJ`: a pattern that demands the dot is quadratic on `eyJeyJeyJ…`. Without group 1 nothing is replaced
+// (`TAIL_RULES`). The signature stops before `-----`, so a PEM
+// BEGIN line glued to it stays for the key rules. It stands before the key rules: a `pk_…` inside a signature would otherwise cut the token and leave the rest in clear text.
+const JWT_RULE: readonly [RegExp, string] = [/eyJ[A-Za-z0-9_-]{13,}(\.[A-Za-z0-9_-]{2,}\.(?:(?!-----)[A-Za-z0-9_-]){16,})?/g, "[redacted-token]"];
+
+/** Keys, tokens (JWT included), Bearer headers and PEM private-key blocks. */
 export const SECRET_REDACT_RULES: RedactRules = [
   // The body may not contain another BEGIN: without that, every BEGIN lacking an END scans to the
   // end of the text and a long run of them costs quadratic time.
   [/-----BEGIN [A-Z ]*PRIVATE KEY-----(?:(?!-----BEGIN)[\s\S])*?-----END [A-Z ]*PRIVATE KEY-----/g, "[redacted-private-key]"],
   BEARER_RULE,
+  JWT_RULE,
   KEY_RULE,
   GLUED_LONG_KEY_RULE,
   AKIA_RULE,
@@ -95,6 +103,9 @@ export const EMAIL_REDACT_RULE: readonly [RegExp, string] = [/(^|[^A-Z0-9._%+-])
 // `regex-lookbehind` guards against). The lead is kept, only the hit is replaced. Without it every start inside a long
 // run of local-part characters would scan to the end of the run, quadratic; with it only the start of a run is tried.
 const LEAD_RULES = new WeakSet<RegExp>([EMAIL_REDACT_RULE[0], BEARER_RULE[0], KEY_RULE[0], AKIA_RULE[0]]);
+
+/** The rules of ours whose match counts only when group 1 took part: without it the text stays. */
+const TAIL_RULES = new WeakSet<RegExp>([JWT_RULE[0]]);
 
 /** What `redactText` applies when no rules are passed. */
 export const DEFAULT_REDACT_RULES: RedactRules = SECRET_REDACT_RULES;
@@ -113,7 +124,9 @@ const ORPHAN_PLACEHOLDER = "[redacted-private-key]";
 function scan(text: string, rules: RedactRules, sub: (match: string, replacement: string) => string): string {
   let out = text;
   for (const [re, rep] of rules) {
-    out = LEAD_RULES.has(re) ? out.replace(re, (_m, lead: string, hit: string) => lead + sub(hit, rep)) : out.replace(re, (m) => sub(m, rep));
+    if (LEAD_RULES.has(re)) out = out.replace(re, (_m, lead: string, hit: string) => lead + sub(hit, rep));
+    else if (TAIL_RULES.has(re)) out = out.replace(re, (m, tail: string | undefined) => (tail === undefined ? m : sub(m, rep)));
+    else out = out.replace(re, (m) => sub(m, rep));
   }
   out = out.replace(ORPHAN_END, (m) => sub(m, ORPHAN_PLACEHOLDER));
   return out.replace(ORPHAN_BEGIN, (m) => sub(m, ORPHAN_PLACEHOLDER));

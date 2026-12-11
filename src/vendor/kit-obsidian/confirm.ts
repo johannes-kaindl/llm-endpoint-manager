@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.145.0, src/obsidian/confirm.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.149.0, src/obsidian/confirm.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { App, ButtonComponent, Modal } from "obsidian";
 
 export interface ConfirmOptions {
@@ -12,6 +12,8 @@ export interface ConfirmOptions {
   cancelLabel?: string;
   /** Default true → destruktiver Button (s. applyDestructive); false → setCta(). */
   warning?: boolean;
+  /** Abbricht der Aufrufer (Stopp-Knopf, Entladen), schließt der offene Dialog und `confirmAction` liefert `false`, nie `true`. Ein schon abgebrochenes Signal öffnet keinen Dialog. */
+  signal?: AbortSignal;
 }
 
 /** Markiert einen Button destruktiv — versionsunabhängig.
@@ -35,6 +37,7 @@ export function applyDestructive(b: ButtonComponent): ButtonComponent {
  *  onClose() → finish(false) (sonst hängt das Promise bei Esc/Klick-daneben). */
 class ConfirmModal extends Modal {
   private done: ((confirmed: boolean) => void) | null;
+  private readonly abort = (): void => { this.finish(false); };
 
   constructor(
     app: App,
@@ -59,6 +62,7 @@ class ConfirmModal extends Modal {
       .onClick(() => { this.finish(true); });
     if (warning) applyDestructive(confirmBtn);
     else confirmBtn.setCta();
+    this.opts.signal?.addEventListener("abort", this.abort);
   }
 
   onClose(): void {
@@ -70,14 +74,16 @@ class ConfirmModal extends Modal {
     if (!this.done) return;
     const cb = this.done;
     this.done = null;
+    this.opts.signal?.removeEventListener("abort", this.abort);
     cb(confirmed);
     this.close();
   }
 }
 
-/** Öffnet den Dialog; resolved true nur bei explizitem Bestätigen.
+/** Öffnet den Dialog; resolved true nur bei explizitem Bestätigen (Abbruch über `opts.signal` zählt wie Cancel).
  *  @example if (await confirmAction(app, { message: "Alles löschen?" })) { … } */
 export function confirmAction(app: App, opts: ConfirmOptions): Promise<boolean> {
+  if (opts.signal?.aborted === true) return Promise.resolve(false);
   return new Promise((resolve) => {
     new ConfirmModal(app, opts, resolve).open();
   });

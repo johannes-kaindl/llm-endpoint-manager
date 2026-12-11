@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.145.0, src/obsidian/settings_walker.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.149.0, src/obsidian/settings_walker.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // obsidian-kit/src/obsidian/settings_walker.ts
 //
 // Der Walker, der eine `SettingDefinitionItem[]`-Struktur mit der klassischen Setting-API zeichnet, und die Helfer zum Neuzeichnen eines Einstellungs-Tabs.
@@ -299,7 +299,8 @@ export function renderSettingDefinitions(
     }
     if (typeof def.action === "function") {
       const action = def.action;
-      setting.addButton((b) => b.setButtonText(def.name ?? "").onClick(() => action(setting.settingEl, 0)));
+      // Der Name steht schon links; ein Knopf mit demselben Text las sich doppelt (Welle 45, calendar-notes Konto-Seite). Das Zeichen trägt den Namen als Tooltip und Vorlesetext.
+      setting.addButton((b) => b.setIcon("chevron-right").setTooltip(def.name ?? "").onClick(() => action(setting.settingEl, 0)));
       return;
     }
     if (def.control) renderControl(setting, def.name ?? "", def.control);

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.145.0, src/apps/llm-endpoint-manager/core/cli-view.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.149.0, src/apps/llm-endpoint-manager/core/cli-view.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Was die Antworten am Obsidian-CLI von der Endpunkt-Liste zeigen, ohne `obsidian`: Adressen ohne Zugangsdaten, Einträge ohne Token, die neue
  *  Reihenfolge eines „Zuerst verwenden“. Kein Wert aus dem Schlüsselbund und keine Adresse mit Zugangsdaten verlässt die App über eine Antwort. */
 import { moveEndpointToFront } from "../../../kit/endpoint_config";
@@ -81,7 +81,7 @@ export function endpointItem(e: ApiEndpoint, position: number, secretMissing: bo
     has_secret: e.hasSecret, secret_missing: secretMissing,
     ...(e.defaultModel ? { default_model: e.defaultModel } : {}),
     ...(e.backend ? { backend: e.backend } : {}),
-    ...(e.models ? { models: e.models.map((m) => ({ id: m.id, ...(m.family ? { family: m.family } : {}), ...(m.displayFamily ? { display_family: m.displayFamily } : {}), ...(m.aliasOf ? { alias_of: m.aliasOf } : {}) })) } : {}),
+    ...(e.models ? { models: e.models.map((m) => ({ id: m.id, ...(m.family ? { family: m.family } : {}), ...(m.displayFamily ? { display_family: m.displayFamily } : {}), ...(m.aliasOf ? { alias_of: m.aliasOf } : {}), ...(m.vision ? { vision: m.vision } : {}) })) } : {}),
     ...(e.shortcut ? { shortcut: { name: e.shortcut.name, timeout_ms: e.shortcut.timeoutMs } } : {}),
   };
 }

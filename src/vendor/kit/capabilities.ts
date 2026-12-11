@@ -1,6 +1,6 @@
-// vendored from code-kit@0.120.0, src/ts/pure/capabilities.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
-import { ThinkingSupport } from "./reasoning";
-import { familyFromName, type BackendId } from "./sampling-profiles";
+// vendored from code-kit@0.123.0, src/ts/pure/capabilities.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+import { isAlwaysOnThinker, ThinkingSupport } from "./reasoning";
+import { familyFromName, type BackendId, type ModelFamilyId } from "./sampling-profiles";
 import { isRecord } from "./is-record";
 
 export type Confidence = "no" | "likely" | "confirmed";
@@ -17,6 +17,8 @@ const norm = (m: string): string => m.toLowerCase();
 const VISION = [
   "llava", "bakllava", "vision", "pixtral", "moondream", "minicpm-v", "internvl",
   "smolvlm", "cogvlm", "molmo", "nvlm", "aya-vision", "kimi-vl", "ovis", "multimodal",
+  // qwen4-35b-a3b takes images (model card, and an image read on LM Studio, llm-setup 2026-12-04)
+  "qwen4",
 ];
 const VISION_TOKEN = /(^|[-_:/. ])vl([-_:/. ]|$)/;        // qwen2-vl, qwen3-vl
 const GLM_V = /glm-4(\.\d+)?v/;                            // glm-4v, glm-4.1v, glm-4.5v
@@ -38,21 +40,28 @@ const ALWAYS = [
 ];
 // Thinking hybrid (toggelbar) — Ausnahme: qwen3-instruct-2507 ist non-thinking
 const HYBRID = [
-  "qwen3", "deepseek-v3.1", "deepseek-v3.2", "granite3.2", "granite3.3",
+  "qwen3", "qwen4", "deepseek-v3.1", "deepseek-v3.2", "granite3.2", "granite3.3",
   "nemotron", "cogito", "glm-4.5", "glm-4.6", "kimi-k2",
 ];
 const QWEN3_NONTHINK = /qwen3-instruct-2507/;
 
-function guessVision(m: string): Confidence {
-  if (CLAUDE_NAME.test(m)) return "likely";
+/** Whether a model takes images, as far as family and name say. `unknown` is not `no`: a caller may hint on it, never lock. */
+export type VisionSupport = "yes" | "no" | "unknown";
+
+/** What the NAME alone says about images: `no` only where the name says text-only, `unknown` for everything the rules do not
+ *  recognise. `guessFromName(...).vision` is the older two-valued reading of the same rules (`unknown` reads as `no` there). */
+export function visionFromName(model: string): VisionSupport {
+  const m = norm(model);
+  if (CLAUDE_NAME.test(m)) return "yes";
   if (GEMMA_TEXT.test(m)) return "no";
-  if (GEMMA_VISION.test(m)) return "likely";
-  if (MISTRAL_VISION.test(m)) return "likely";
-  if (/mistral-small/.test(m)) return "no";
-  if (GLM_V.test(m)) return "likely";
-  if (VISION_TOKEN.test(m)) return "likely";
-  if (VISION.some(v => m.includes(v))) return "likely";
-  return "no";
+  if (GEMMA_VISION.test(m) || MISTRAL_VISION.test(m)) return "yes";
+  // A `mistral-small` without 3.1/3.2 may be the text-only 3.0 or a later release: the name does not say.
+  if (/mistral-small/.test(m)) return "unknown";
+  return GLM_V.test(m) || VISION_TOKEN.test(m) || VISION.some(v => m.includes(v)) ? "yes" : "unknown";
+}
+
+function guessVision(m: string): Confidence {
+  return visionFromName(m) === "yes" ? "likely" : "no";
 }
 
 function guessThinking(m: string): ThinkingState {
@@ -69,6 +78,47 @@ function guessThinking(m: string): ThinkingState {
 export function guessFromName(model: string): Capabilities {
   const m = norm(model);
   return { vision: guessVision(m), thinking: guessThinking(m) };
+}
+
+// ── Family first, name as the fallback ───────────────────────────────
+/** Vision per model family. A family without a line here says nothing and the name decides: `apple-fm` (unmeasured) and every
+ *  family a newer table holds. */
+const FAMILY_VISION: Partial<Record<ModelFamilyId, VisionSupport>> = {
+  "qwen4": "yes", // model card, and an image read on LM Studio (llm-setup 2026-12-04)
+  "qwen3.8": "yes", // LM Studio `GET /api/v0/models` says `type: "vlm"` for qwen/qwen3.8-27b (2026-12-11)
+  "qwen3.6": "yes", // model card Qwen/Qwen3.6-35B-A3B: Image-Text-to-Text (retrieved 2026-12-11)
+  "gemma4": "yes", // `vlm` in LM Studio for google/gemma-4-31b (2026-12-11); images answered behind Open WebUI (verdigado/llm-configs)
+  "gpt-oss": "no", // text only; an image gives HTTP 400 behind Open WebUI (verdigado/llm-configs)
+  "claude": "yes", // every model `FAMILY_PATTERNS` places (4.5 and newer) takes images
+};
+
+export interface ModelTraits {
+  vision: VisionSupport;
+  /** What `vision` rests on: the family the caller named, the model's name, or nothing (`unknown`). */
+  visionSource: "family" | "name" | "none";
+  /** Thinking cannot be switched off, so a switch has to be locked: {@link isAlwaysOnThinker}. NOT the hint
+   *  `guessFromName(...).thinking.support === "always"`, which also names models that take "off" and ignore it. */
+  alwaysThinks: boolean;
+}
+
+const familyVision = (family: string): VisionSupport | undefined =>
+  Object.hasOwn(FAMILY_VISION, family) ? FAMILY_VISION[family as ModelFamilyId] : undefined;
+
+/** Vision and the thinking lock of a model. `family` is what a source that KNOWS the model says (the endpoint manager, also for
+ *  an alias such as `verdigado-pro`); it decides over the name. Without one (absent, empty, `unknown`) the name rules speak, then
+ *  the family the name suggests ({@link familyFromName}). A named family this table says nothing about leaves only the name
+ *  rules: guessing a second family would contradict the source. */
+export function modelTraits(model: string, family?: string | null): ModelTraits {
+  const named = family && family !== "unknown" ? family : null;
+  const alwaysThinks = isAlwaysOnThinker(model, named);
+  const fromFamily = named ? familyVision(named) : undefined;
+  if (fromFamily) return { vision: fromFamily, visionSource: "family", alwaysThinks };
+  let vision = visionFromName(model);
+  if (vision === "unknown" && !named) {
+    const guessed = familyFromName(model);
+    if (guessed) vision = familyVision(guessed) ?? "unknown";
+  }
+  return { vision, visionSource: vision === "unknown" ? "none" : "name", alwaysThinks };
 }
 
 // ── L1: Metadaten-Parser ─────────────────────────────────────────────

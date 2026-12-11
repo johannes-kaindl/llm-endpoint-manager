@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.145.0, src/obsidian/cli-actions.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.149.0, src/obsidian/cli-actions.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** cli-actions — binds a plugin's actions to the Obsidian CLI (`Plugin.registerCliHandler`, Obsidian 1.12.2) under the contract of code-kit
  *  `pure/cli-contract`. A plugin describes its actions and hands them over once in `onload`; this module registers `<plugin-id>:status` and one
  *  command per action, checks what the CLI handed to the handler, resolves `path=`, `file=` and `folder=`, catches whatever the action throws
@@ -133,6 +133,10 @@ export interface CliActionsOptions {
    *  folder). Short values only: true or false, a number, one line of text. Never a secret, never text from notes or from a model. Every
    *  action with `writesTo` names a key of it. */
   state?: () => Record<string, unknown>;
+  /** Replaces the message of every exception that is no `CliActionError` (the app, a library, a bug, also while `path=`/`file=` is resolved)
+   *  with this fixed text: such a message can carry a path, an address or content that the command line should not pass on. The original
+   *  goes to the console. Without it the message of the exception is the answer. */
+  foreignErrorMessage?: string;
 }
 
 export interface CliRegistration {
@@ -386,7 +390,12 @@ export function registerCliActions(plugin: Plugin, actions: readonly CliAction[]
         if (!check.ok) return cliErrorAnswer(command, check.error, format);
         harmless = check.dryRun;
         return cliAnswer(command, await produce(check, command, () => { harmless = true; }), format, cliAnswerOptionsFor(spec, check.dryRun));
-      } catch (e) {
+      } catch (thrown) {
+        let e: unknown = thrown;
+        if (options.foreignErrorMessage !== undefined && !(thrown instanceof CliActionError)) {
+          console.error(`[${id}] CLI: ${command} failed`, thrown);
+          e = new Error(options.foreignErrorMessage);
+        }
         const error = cliErrorOf(e);
         try {
           return errorAnswer(spec, command, error, format, cliFailureExtra(spec, harmless, e));

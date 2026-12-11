@@ -1,4 +1,4 @@
-// vendored from code-kit@0.120.0, src/ts/pure/endpoint_config.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.123.0, src/ts/pure/endpoint_config.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Obsidian-freie Wahrheit für Endpunkt-Einträge: Struktur, Auth-Header, Modellwahl,
  *  Migration alter String-Listen und Listen-Bearbeitung.
  *
@@ -157,7 +157,8 @@ function secretNamespace(prefix: string): string {
  *  unberührt; `changed` sagt, ob sich etwas bewegt hat (dann muss der Aufrufer speichern).
  *
  *  **Ein Schlüssel wird nie verworfen, den man nicht gespeichert hat:** ohne Store, bei einem
- *  werfenden `set` und wenn `get` den Wert danach nicht zurückgibt, bleibt der Klartext stehen.
+ *  werfenden `set` und wenn `get` danach nicht genau diesen Wert zurückgibt (auch ein Altwert
+ *  hinter einem stillen `set`), bleibt der Klartext stehen.
  *  Idempotent — ein zweiter Lauf findet keinen Klartext mehr.
  *
  *  **Namensraum:** `prefix` ist Pflicht. Eine `secretId` außerhalb von `<prefix>-` wird weder
@@ -190,7 +191,7 @@ export function migrateEndpointSecrets(
     if (!secretId.startsWith(ns)) return e;
     try {
       store.set(secretId, key);
-      if (!store.get(secretId)) return e;
+      if (store.get(secretId) !== key) return e;
     } catch {
       return e;
     }

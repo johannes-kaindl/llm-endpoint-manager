@@ -1,6 +1,7 @@
-// vendored from obsidian-kit@0.145.0, src/apps/llm-endpoint-manager/obsidian/cli.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.149.0, src/apps/llm-endpoint-manager/obsidian/cli.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Die Befehle des Plugins am Obsidian-CLI (Vertrag: code-kit `cli-contract`, Anmeldung: obsidian-kit `cli-actions`). Jede Aktion übersetzt nur: Liste und
- *  Modelle kommen aus der Plugin-API v1, die Prüfung aus demselben Client wie die Zeile im Einstellungs-Tab, die Reihenfolge aus derselben Funktion wie
+ *  Modelle kommen aus der Plugin-API v1, die Prüfung aus demselben Client wie die Zeile im Einstellungs-Tab, Kontextlänge und Modelltyp aus denselben
+ *  Lesefunktionen wie deren Hinweise, die Reihenfolge aus derselben Funktion wie
  *  „Zuerst verwenden“. Keine Antwort trägt ein Token oder eine Adresse mit Zugangsdaten (`core/cli-view`); Token setzen und Endpunkte samt Token
  *  einlesen gibt es hier nicht. Die Texte sind Englisch und laufen nicht über die Sprachtexte des Plugins. */
 import type { Plugin } from "obsidian";
@@ -14,10 +15,12 @@ import { withTimeout } from "../../../kit/timeout";
 import type { ApiError, ModelListStatus } from "../core/api-types";
 import { CLI_TRANSPORTS, addressSecrets, cliSafe, endpointItem, isCapability, parseTransports, planMoveToFront, publicLabel, publicUrl } from "../core/cli-view";
 import { CAPABILITIES, secretIdOf, type Capability, type EndpointTransport, type ManagedEndpoint, type Provider } from "../core/model";
+import { embeddingVerdict, modelKindAskable, type EmbeddingVerdict } from "../core/embedding-check";
 import { firstActive } from "../core/reachability";
 import type { EndpointManagerController } from "./controller";
+import { loadModelContext, loadModelKind } from "./http";
 
-/** So lange wartet `models` und `check` höchstens; jede Anfrage darin hat selbst 5 s. Danach ein Fehler, die Anfrage läuft im Hintergrund aus. */
+/** So lange warten `models`, `check` und `inspect` höchstens; jede Anfrage darin hat selbst 5 s. Danach ein Fehler, die Anfrage läuft im Hintergrund aus. */
 export const CLI_NETWORK_DEADLINE_MS = 60_000;
 
 const LIST_LIMIT = 50;
@@ -201,6 +204,42 @@ async function check(host: EndpointManagerController, call: CliCall): Promise<Cl
   };
 }
 
+const EMBEDDING_NOTE: Partial<Record<EmbeddingVerdict, string>> = {
+  mismatch: " The row has embedding switched on, but the server calls this a chat model.",
+  unverified: " The row has embedding switched on; nothing says this model can do it.",
+};
+
+/** Was der Server über das Standardmodell einer Zeile sagt: Kontextlänge und Modelltyp, wie die Hinweise im Einstellungs-Tab. Lädt kein Modell. */
+async function inspect(host: EndpointManagerController, call: CliCall): Promise<CliOutcome> {
+  const e = endpointOf(host, call.values.id ?? "");
+  if (secretMissing(host, e)) throw modelError("secret-missing");
+  const model = e.model?.trim() ?? "";
+  // Kurzbefehl-, A1111- und ComfyUI-Zeilen nennen weder Kontext noch Typ; ohne Standardmodell gibt es nichts zu fragen (Claude nennt nur den Kontext).
+  const asked = model !== "" && (modelKindAskable(e) || e.provider === "anthropic");
+  const cfg = host.withToken(e);
+  const [context, kind] = asked ? await inTime(Promise.all([loadModelContext(cfg, e.provider), loadModelKind(cfg, e.provider)])) : [null, "unknown" as const];
+  const max = context?.maxContextLength ?? null;
+  const loaded = context?.loadedContextLength ?? null;
+  const verdict = embeddingVerdict(e, kind);
+  const address = publicUrl(e.url);
+  const tokens = [loaded === null ? "" : `loaded ${loaded}`, max === null ? "" : `max ${max}`].filter((s) => s !== "").join(", ");
+  const summary = !asked
+    ? model === ""
+      ? `${nameOf(e)} has no default model, so no server was asked.`
+      : `The protocol ${e.provider} reports neither context length nor model type; no server was asked.`
+    : tokens === "" && kind === "unknown"
+      ? `The server of ${nameOf(e)} says nothing about ${model}. llm-endpoint-manager:check id=${e.id} says whether it answers.`
+      : `${model} at ${nameOf(e)}: ${kind === "unknown" ? "model type not reported" : `${kind} model`}, ${tokens === "" ? "context length not reported" : `context ${tokens} tokens`}.`;
+  return {
+    summary: `${summary}${EMBEDDING_NOTE[verdict] ?? ""}`,
+    effect: "none",
+    data: {
+      id: e.id, label: publicLabel(e.label), url: address.url, ...(address.trimmed ? { url_trimmed: true } : {}), provider: e.provider,
+      model: model === "" ? null : model, asked, context_loaded: loaded, context_max: max, model_kind: kind, embedding_check: verdict,
+    },
+  };
+}
+
 async function moveToFront(host: EndpointManagerController, call: CliCall, write: boolean): Promise<CliOutcome> {
   const id = call.values.id ?? "";
   const plan = planMoveToFront(host.settings.endpoints, id);
@@ -249,6 +288,13 @@ export function llmEndpointManagerCliActions(host: EndpointManagerController): C
       writes: false,
       params: [idParam("Only the endpoint with this id.", false)],
       run: (call) => answer(host, () => check(host, call)),
+    },
+    {
+      name: "inspect",
+      description: `Ask the server of one endpoint what it says about the default model of the row: context length (loaded and maximum) and whether it is a chat or an embedding model, as the notes in the settings show. Sends the stored token to that server and loads no model. Waits at most ${CLI_NETWORK_DEADLINE_MS / 1000} seconds. Writes nothing.`,
+      writes: false,
+      params: [idParam("The endpoint, by its id.", true)],
+      run: (call) => answer(host, () => inspect(host, call)),
     },
     {
       name: "move-to-front",

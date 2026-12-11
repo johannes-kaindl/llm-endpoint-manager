@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.145.0, src/obsidian/endpoint-list.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.149.0, src/obsidian/endpoint-list.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /* Geordneter Endpunkt-Fallback-Listen-Editor: eine Setting-Zeile je Endpunkt (URL ·
  * Schlüssel · Modell-Override · „zuerst verwenden" · entfernen) plus Adder-Zeile,
  * Status-Icon, Rollenzeile, Drittanbieter-Hinweis und Preset-Knöpfe.
@@ -639,6 +639,7 @@ export function buildEndpointList<T extends EndpointConfig = EndpointConfig>(opt
   const count = opts.get().length + 1;   // leeres Zusatzfeld am Ende
   for (let i = 0; i < count; i++) slots.push(buildRow(i, null));
   actionsSetting = new Setting(opts.containerEl);
+  actionsSetting.settingEl.addClass("okit-ep-presets");
   (opts.presets ?? ENDPOINT_PRESETS).forEach(preset => {
     actionsSetting?.addButton(b => b
       .setButtonText(opts.strings.presetLabel(preset))
@@ -673,6 +674,8 @@ export const ENDPOINT_LIST_CSS = `
 .okit-ep-status svg { width: 14px; height: 14px; }
 .okit-ep-status.is-ok { color: var(--text-success); }
 .okit-ep-status.is-error { color: var(--text-error); }
+/* Die Zeile „weiteren Endpunkt anlegen“ hat kein Status-Symbol: der leere Platz samt Abstand rückte ihr Feld um 16 px gegen die Zeilen darüber ein (gemessen 1.15.1). */
+.okit-ep-row > .setting-item-control > .okit-ep-status:empty { display: none; }
 .okit-ep-warn { display: inline-flex; align-items: center; margin-right: 8px; vertical-align: middle; color: var(--text-warning); }
 .okit-ep-warn svg { width: 14px; height: 14px; }
 /* Drittanbieter-Hinweis (Schlüssel gesetzt): sachlicher Hinweis, keine Fehler-Warnung — bewusst
@@ -680,6 +683,8 @@ export const ENDPOINT_LIST_CSS = `
 .okit-ep-thirdparty { display: inline-flex; align-items: center; margin-right: 8px; vertical-align: middle; color: var(--text-muted); }
 .okit-ep-thirdparty svg { width: 14px; height: 14px; }
 .okit-ep-secret { color: var(--text-muted); font-size: var(--font-ui-small); margin-right: 8px; }
+/* Vorlagen und Verbindungstest stehen in einer Reihe: im schmalen Fenster bricht sie um, statt rechts aus der Karte zu ragen (560 px, 1.15.1). */
+.okit-ep-presets > .setting-item-control { flex-wrap: wrap; }
 /* Der Zusatzcontainer sitzt im Control der Zeile und erbte dessen text-align: end; die Namen der Zusatzzeilen standen im schmalen Fenster rechtsbündig, versetzt zum Schalter (gemessen in llm-endpoint-manager f0d4a69, Fenster 610 px). */
 .okit-ep-extra { flex: 0 0 100%; order: 2; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 4px; text-align: start; }
 /* Rolle der Zeile als Text unter den Feldern: „aktiv" / „erreichbar, aber Platz N" / … .
@@ -732,8 +737,8 @@ export const ENDPOINT_LIST_CSS = `
   min-width: 8em;
 }
 .okit-ep-row > .setting-item-control input[type="password"] {
-  flex-basis: 10em;
-  min-width: 10em;
+  flex-basis: 13em;
+  min-width: 13em;
 }
 /* Modell-Platz, Aktionsknöpfe (nach oben, Papierkorb) und Hinweis-Icons sitzen in einem Block
    (okit-ep-tail, darin okit-ep-actions): die Felder dürfen umbrechen, der Block bleibt zusammen
@@ -741,9 +746,9 @@ export const ENDPOINT_LIST_CSS = `
    Adresse und Modell-ID sind die Hauptinformation der Zeile: eine abgeschnittene Adresse oder ID
    liest sich wie ein anderer Port oder ein anderes Modell. Deshalb behält die Adresse 12em und
    der Modell-Platz mindestens 12em (Basis 14em, reicht für eine typische ID wie
-   qwen/qwen3.8-27b); das Schlüsselfeld bekommt mindestens 10em (rund 130 px bei 13 px Schrift): sein
-   Platzhalter „API key (optional)" misst 107 px und lief bei 5em bis 6em abgeschnitten aus dem Feld
-   (gemessen Welle 36 und 42); wird die Zeile zu schmal, bricht eher das Feld um, als dass es zuschneidet. Eine längere ID endet mit einer Ellipse, die Auswahlliste zeigt sie voll. */
+   qwen/qwen3.8-27b); das Schlüsselfeld bekommt mindestens 13em (rund 170 px bei 13 px Schrift): der
+   deutsche Platzhalter „API-Schlüssel (optional)" passt in 10em nicht, der englische lief bei 5em bis
+   6em abgeschnitten aus dem Feld; wird die Zeile zu schmal, bricht eher das Feld um, als dass es zuschneidet. Eine längere ID endet mit einer Ellipse, die Auswahlliste zeigt sie voll. */
 .okit-ep-row > .setting-item-control > .okit-ep-tail {
   display: flex;
   align-items: center;

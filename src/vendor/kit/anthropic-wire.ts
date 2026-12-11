@@ -1,4 +1,4 @@
-// vendored from code-kit@0.120.0, src/ts/pure/anthropic-wire.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.123.0, src/ts/pure/anthropic-wire.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Origin: obsidian-kit `src/pure/anthropic-wire.ts` (0.71.0; the Claude transport exists since 0.62.0); moved to code-kit in Welle 28 with the
  *  logic unchanged — only these comments were translated.
  *
@@ -22,7 +22,8 @@
  *  get through; `temperature`, `top_p` and the rest are missing on purpose — the `claude` profile of code-kit (`unsupportedFields`) never
  *  sends them, and a fixed value from a call would trigger a 400 on Claude 4.7 and newer.
  *  Response: `text_delta` → `delta.content`, `thinking_delta` → `delta.reasoning_content`, `input_json_delta` →
- *  `delta.tool_calls[].function.arguments`, `stop_reason` → `finish_reason`.
+ *  `delta.tool_calls[].function.arguments`, `stop_reason` → `finish_reason`, `usage` → a last chunk with
+ *  empty `choices` (without a stream: `completion.usage`).
  *
  *  ── Thinking blocks in the tool history ──────────────────────────────────────────────────────
  *  An assistant round with `tool_use` goes back UNCHANGED, with its thinking block (and `signature`), as long as its `tool_result` is
@@ -317,7 +318,34 @@ export interface StreamTranslator {
   readonly turn: { anchors: ThinkingAnchor[]; toolUseIds: string[] };
 }
 
+const USAGE_FIELDS = ["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens"] as const;
+type UsageCounts = Partial<Record<(typeof USAGE_FIELDS)[number], number>>;
+
+/** Takes the counts of one `usage` object into `into`: only finite numbers from 0 up, so a `null` or a missing field leaves the earlier value. */
+function takeUsage(into: UsageCounts, usage: unknown): void {
+  if (!isRecord(usage)) return;
+  for (const k of USAGE_FIELDS) {
+    const v = usage[k];
+    if (typeof v === "number" && Number.isFinite(v) && v >= 0) into[k] = v;
+  }
+}
+
+/** The counts in the OpenAI form, `undefined` when there are none. The prompt is `input_tokens` plus both cache fields (`input_tokens` alone is only what
+ *  follows the last cache breakpoint); the part read from the cache is `prompt_tokens_details.cached_tokens`. A count that was not sent stays absent. */
+function openAiUsage(c: UsageCounts): Record<string, unknown> | undefined {
+  const prompt = c.input_tokens === undefined ? undefined : c.input_tokens + (c.cache_creation_input_tokens ?? 0) + (c.cache_read_input_tokens ?? 0);
+  const completion = c.output_tokens;
+  if (prompt === undefined && completion === undefined) return undefined;
+  return {
+    ...(prompt === undefined ? {} : { prompt_tokens: prompt }),
+    ...(completion === undefined ? {} : { completion_tokens: completion }),
+    ...(prompt === undefined || completion === undefined ? {} : { total_tokens: prompt + completion }),
+    ...(c.cache_read_input_tokens === undefined ? {} : { prompt_tokens_details: { cached_tokens: c.cache_read_input_tokens } }),
+  };
+}
+
 export function createStreamTranslator(): StreamTranslator {
+  const counts: UsageCounts = {};
   let buffer = "";
   let error: { type: string; message: string } | null = null;
   const anchors: ThinkingAnchor[] = [];
@@ -334,6 +362,8 @@ export function createStreamTranslator(): StreamTranslator {
     switch (data.type) {
       case "message_start": {
         const m = isRecord(data.message) ? data.message : {};
+        takeUsage(counts, m.usage);
+        delete counts.output_tokens;   // a placeholder at the start; the count of the answer comes with `message_delta`
         return chunk({ ...(typeof m.model === "string" ? { model: m.model } : {}), choices: [{ delta: { role: "assistant" } }] });
       }
       case "content_block_start": {
@@ -380,6 +410,7 @@ export function createStreamTranslator(): StreamTranslator {
       }
       case "message_delta": {
         const d = isRecord(data.delta) ? data.delta : {};
+        takeUsage(counts, data.usage);
         return d.stop_reason === undefined || d.stop_reason === null ? "" : chunk({ choices: [{ delta: {}, finish_reason: finishReasonOf(d.stop_reason) }] });
       }
       case "error": {
@@ -419,7 +450,9 @@ export function createStreamTranslator(): StreamTranslator {
       place("end");
       const rest = buffer;
       buffer = "";
-      return `${rest.trim() === "" ? "" : lines(`${rest}\n`)}data: [DONE]\n\n`;
+      const tail = rest.trim() === "" ? "" : lines(`${rest}\n`);
+      const usage = openAiUsage(counts);
+      return `${tail}${usage === undefined ? "" : chunk({ choices: [], usage })}data: [DONE]\n\n`;
     },
     get error() { return error; },
     get turn() { return { anchors, toolUseIds }; },
@@ -457,11 +490,18 @@ export function translateMessage(json: unknown): TranslatedMessage | null {
     }
   }
   place("end");
+  const counts: UsageCounts = {};
+  takeUsage(counts, json.usage);
+  const usage = openAiUsage(counts);
   const message: Record<string, unknown> = { role: "assistant", content: text };
   if (reasoning !== "") message.reasoning_content = reasoning;
   if (toolCalls.length > 0) message.tool_calls = toolCalls;
   return {
-    completion: { ...(typeof json.model === "string" ? { model: json.model } : {}), choices: [{ message, finish_reason: finishReasonOf(json.stop_reason) }] },
+    completion: {
+      ...(typeof json.model === "string" ? { model: json.model } : {}),
+      choices: [{ message, finish_reason: finishReasonOf(json.stop_reason) }],
+      ...(usage === undefined ? {} : { usage }),
+    },
     anchors, toolUseIds,
   };
 }

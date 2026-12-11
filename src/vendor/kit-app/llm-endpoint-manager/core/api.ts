@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.145.0, src/apps/llm-endpoint-manager/core/api.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.149.0, src/apps/llm-endpoint-manager/core/api.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { createModelListCache } from "../../../kit/model-list-cache";
 import { redactKeys } from "../../../kit/redact";
 import { errorMessage } from "../../../kit/error-message";
@@ -7,6 +7,7 @@ import type { EndpointConfig } from "../../../kit/endpoint_config";
 import { normalizeEndpoint } from "../../../kit/endpoint";
 import { LLM_ENDPOINT_MANAGER_API_VERSION, type ApiEndpoint, type ApiError, type EndpointTransport, type ImportResult, type ManagerApi, type ModelListStatus, type ResolvedEndpoint } from "./api-types";
 import { byTransport } from "./list-ops";
+import { withVision } from "./model-rows";
 import { byCapability, importEndpoints } from "./list-ops";
 import { toPersisted, type Capability, type ManagedEndpoint, type ManagerSettings, type Provider } from "./model";
 import { createReachabilityCache, materializable, materialize, resolveFirst, type Materialized, type ReachabilityCache } from "./reachability";
@@ -45,7 +46,7 @@ function toApiEndpoint(e: ManagedEndpoint, secrets: SecretStore): ApiEndpoint {
   };
   if (e.model) out.defaultModel = e.model;
   if (e.backend) out.backend = e.backend;
-  if (e.models) out.models = e.models;
+  if (e.models) out.models = withVision(e.models);
   if (e.transport) out.transport = e.transport;
   if (e.shortcut) out.shortcut = e.shortcut;
   return out;
@@ -58,7 +59,7 @@ function toResolved(m: Materialized): ResolvedEndpoint {
   const out: ResolvedEndpoint = { id: m.ep.id, label: m.ep.label, config: m.config };
   if (m.ep.model) out.defaultModel = m.ep.model;
   if (m.ep.backend) out.backend = m.ep.backend;
-  if (m.ep.models) out.models = m.ep.models;
+  if (m.ep.models) out.models = withVision(m.ep.models);
   if (m.ep.transport) out.transport = m.ep.transport;
   if (m.ep.shortcut) out.shortcut = m.ep.shortcut;
   return out;

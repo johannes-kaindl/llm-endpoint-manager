@@ -32,8 +32,8 @@ describe("LlmEndpointManagerPlugin (Verdrahtung)", () => {
     (plugin as unknown as { loadData: () => Promise<unknown> }).loadData = () => Promise.resolve({ endpoints: [{ id: "a", url: "http://a.test:1", secretId: `${id}-a` }, { id: "b", url: "http://b.test:2" }], migrations: { embeddingOnChatModels: true } });
     await plugin.onload();
     expect(plugin.controller.cli.defects).toEqual([]);
-    expect(plugin.controller.cli.commands).toEqual(["status", "list", "models", "check", "move-to-front"].map((a) => `${id}:${a}`));
-    const calls: [string, Record<string, string>][] = [["status", {}], ["list", {}], ["models", { id: "a" }], ["check", {}], ["move-to-front", { id: "b", "dry-run": "true" }]];
+    expect(plugin.controller.cli.commands).toEqual(["status", "list", "models", "check", "inspect", "move-to-front"].map((a) => `${id}:${a}`));
+    const calls: [string, Record<string, string>][] = [["status", {}], ["list", {}], ["models", { id: "a" }], ["check", {}], ["inspect", { id: "a" }], ["move-to-front", { id: "b", "dry-run": "true" }]];
     for (const [action, params] of calls) {
       const raw = await runCli(plugin as never, `${id}:${action}`, { ...params, format: "json" });
       expect(raw, action).not.toContain("placeholder-token-0001");

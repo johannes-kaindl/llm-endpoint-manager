@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.145.0, src/apps/llm-endpoint-manager/core/api-types.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.149.0, src/apps/llm-endpoint-manager/core/api-types.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** EINE Quelle für den Vertrag: das Kit-Modul (vendored). Die Typen hier waren bis Plan 3 die
  *  Vorlage; jetzt re-exportiert, damit Manager und Konsumenten nie auseinanderlaufen.
  *  `ApiErrorCode` kennt auch `"unreachable"`: den Wert setzt der Konsument (Kit `endpoint-source`), wenn der

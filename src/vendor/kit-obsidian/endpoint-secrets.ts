@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.145.0, src/obsidian/endpoint-secrets.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.149.0, src/obsidian/endpoint-secrets.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Schlüsselbund für die LOKALE Endpunkt-Liste eines Plugins ohne Endpoint-Manager.
  *
  *  Die Liste persistiert `secretId` statt `apiKey`; der Schlüssel lebt im Obsidian-Schlüsselbund
@@ -11,6 +11,7 @@
  *  Geheimnis eines anderen Plugins als Bearer an eine fremde URL schicken. */
 import type { App } from "obsidian";
 import { secretIdFor, type SecretStore } from "../kit/secrets";
+import { errorMessage } from "../kit/error-message";
 import { obsidianSecretStore, secretStorageAvailable } from "./secrets";
 import { ensureEndpointIds, hydrateEndpointSecrets, migrateEndpointSecrets, type EndpointConfig } from "../kit/endpoint_config";
 import type { EndpointSecretHook } from "../kit/endpoint-secret-hook";
@@ -112,6 +113,23 @@ export function localEndpointSecrets<T extends EndpointConfig = EndpointConfig>(
   };
 }
 
+/** Zwei Zeilen, die auf denselben Schlüsselbund-Eintrag zielen (doppelte `id`, kopierte `secretId`), überschrieben sich beim
+ *  Migrieren: der zweite Schlüssel ersetzte den ersten, dessen Klartext schon weg war. Eine Zeile mit Klartext, deren Ziel belegt
+ *  ist, bekommt deshalb eine neue `id`. Belegt ist zuerst jeder Eintrag einer Zeile OHNE Klartext (ihr Schlüssel liegt nur dort),
+ *  dann in Listenreihenfolge der jeder früheren Zeile mit Klartext. */
+function separateSharedSecrets<T extends EndpointConfig>(pluginId: string, list: T[]): T[] {
+  const prefix = endpointSecretPrefix(pluginId);
+  const claimed = new Set(list.filter((e) => !e.apiKey?.trim()).map((e) => e.secretId));
+  return list.map((e) => {
+    if (!e.apiKey?.trim()) return e;
+    const target = e.secretId && inScope(pluginId, e.secretId) ? e.secretId : e.id ? secretIdFor(prefix, e.id) : undefined;
+    if (target === undefined) return e;
+    if (!claimed.has(target)) { claimed.add(target); return e; }
+    const { secretId: _drop, ...rest } = e;
+    return { ...rest, id: newId() } as T;
+  });
+}
+
 /** Verschiebt Klartext-Schlüssel der lokalen Liste in den Schlüsselbund. Ohne Schlüsselbund
  *  bleibt alles, wie es ist — es wird nie ein Schlüssel verworfen, der nicht gespeichert wurde. */
 export function migrateLocalEndpoints<T extends EndpointConfig>(
@@ -119,7 +137,29 @@ export function migrateLocalEndpoints<T extends EndpointConfig>(
 ): { list: T[]; changed: boolean } {
   if (!secretStorageAvailable(app)) return { list, changed: false };
   const store = scopedSecretStore(obsidianSecretStore(app), pluginId);
-  return migrateEndpointSecrets(dropForeignIds(list), store, endpointSecretPrefix(pluginId), newId) as { list: T[]; changed: boolean };
+  const rows = separateSharedSecrets(pluginId, dropForeignIds(list));
+  return migrateEndpointSecrets(rows, store, endpointSecretPrefix(pluginId), newId) as { list: T[]; changed: boolean };
+}
+
+/** Nur die Migration, ohne Hydrierung: für den Fall, dass die lokale Liste ruht (Endpoint-Manager aktiv, `managerOnly`) oder
+ *  beim Laden niemand sie auflöst. Liest die Liste über `list`, speichert die bereinigte über `persist` — nur wenn sich ein
+ *  Schlüssel bewegt hat. Wirft nie: scheitert Lesen oder Speichern, bleibt der Klartext in `data.json`, die Konsole nennt es,
+ *  und der nächste Start versucht es erneut. `createLlmConnection` ruft das selbst; ein Plugin ohne die Verbindung ruft es am
+ *  Ende seines `onload`. */
+export function migrateStoredEndpoints<T extends EndpointConfig>(o: {
+  app: App; pluginId: string; list(): T[]; persist(list: T[]): void | Promise<void>;
+}): void {
+  const warn = (e: unknown): void => {
+    console.warn(`${o.pluginId}: could not move endpoint API keys out of data.json, trying again later: ${errorMessage(e)}`);
+  };
+  try {
+    const list = o.list();
+    if (!list.some((e) => e.apiKey?.trim())) return;
+    const m = migrateLocalEndpoints(o.app, o.pluginId, list);
+    if (m.changed) void Promise.resolve(o.persist(m.list)).catch(warn);
+  } catch (e) {
+    warn(e);
+  }
 }
 
 /** Kopien der Liste mit `apiKey` aus dem Schlüsselbund — für `authHeaders` und Clients. */

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.145.0, src/apps/llm-endpoint-manager/core/model.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.149.0, src/apps/llm-endpoint-manager/core/model.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { arrayThen, validateSettings } from "../../../kit/settings_schema";
 import { isRecord } from "../../../kit/is-record";
 import type { EndpointConfig } from "../../../kit/endpoint_config";

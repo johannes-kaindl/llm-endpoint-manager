@@ -1,4 +1,4 @@
-// vendored from code-kit@0.120.0, src/ts/pure/reasoning.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.123.0, src/ts/pure/reasoning.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 export type ThinkingSupport = "none" | "hybrid" | "always";
 
 /** Legacy union params for switching reasoning off; empty object when not suppressing.
@@ -62,7 +62,12 @@ function channelThought(content: string): boolean {
 
 const ALWAYS_ON = /\b(gpt-oss|harmony)\b/i;
 
-/** Modelle, die sich prinzipiell nicht vollständig abschalten lassen (nur low/medium/high). */
-export function isAlwaysOnThinker(model: string): boolean {
+/** Modelle, die sich prinzipiell nicht vollständig abschalten lassen (nur low/medium/high).
+ *
+ *  `family` (the id of `sampling-profiles`, as the endpoint manager reports it) decides when it is given: an alias such as
+ *  `verdigado-pro` is gpt-oss and says so nowhere in its name. The name is only the fallback for a caller without a family
+ *  (absent, empty, `unknown`). A string, not `FamilyId`: this module stands below `sampling-profiles` and imports nothing. */
+export function isAlwaysOnThinker(model: string, family?: string | null): boolean {
+  if (family && family !== "unknown") return family === "gpt-oss";
   return ALWAYS_ON.test(model);
 }

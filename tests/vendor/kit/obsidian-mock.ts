@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.145.0, src/testing/obsidian-mock.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.149.0, src/testing/obsidian-mock.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Self-contained Obsidian test double for obsidian-kit.
 // - Zero external imports (NOT from "obsidian", NOT from "vitest").
 // - Consumed via vitest `resolve.alias` as a drop-in for `import ... from "obsidian"`,
@@ -110,6 +110,8 @@ export function makeFakeEl(tagName = "DIV"): any {
 
   const el: any = {
     children,
+    /** Wie ein Knoten ohne Dokument. Der Wächter aus code-kit (`emptiedForObjects`, ab 0.122.0) liest `ownerDocument.defaultView` und wirft bei `undefined`. */
+    ownerDocument: null,
     style,
     dataset: {} as Record<string, string>,
     className: "",
@@ -507,6 +509,16 @@ export class PluginSettingTab {
   update(): void { const defs = (this as any).getSettingDefinitions?.(); this.settingItems = Array.isArray(defs) ? defs : []; }
   refreshDomState(): void {}
   /** Nur die Signatur des echten Typs (deprecated seit 1.13); der Host ruft sie bei Definitionen nicht. */
+  display(): void {}
+  hide(): void {}
+}
+
+/** Basis einer Unterseite (`page`-Fabrik eines Einstellungs-Tabs, seit 1.13). Der Mock zeichnet nichts: ein Test ruft `display()` selbst und liest `containerEl`. */
+export class SettingPage {
+  rootEl: any = makeFakeEl();
+  titlebarEl: any = makeFakeEl();
+  containerEl: any = makeFakeEl();
+  title = "";
   display(): void {}
   hide(): void {}
 }

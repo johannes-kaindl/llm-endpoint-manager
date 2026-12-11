@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.145.0, src/pure/endpoint-source.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.149.0, src/pure/endpoint-source.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { hydrateEndpointSecrets, resolveActiveEndpointConfig, type EndpointConfig } from "./endpoint_config";
 import type { SecretStore } from "./secrets";
 import { familyFromName, type BackendId, type FamilyId, type ModelFamilyId } from "./sampling-profiles";
@@ -17,8 +17,14 @@ export type ApiErrorCode = "no-endpoint" | "not-found" | "disabled" | "secret-mi
  *  Fassung des Managers liefert `{ error }` allein. Anzeige, nicht tragend: wer verzweigt, liest `error`. Pflicht wäre ein v2 und ist bewusst nicht gewählt (additiv, kein Bruch für die Konsumenten). */
 export interface ApiError { error: ApiErrorCode; message?: string }
 /** `family` ist der Sampling-Schlüssel; `displayFamily` die Anzeige-Familie (kann `apple-fm` sein,
- *  das keinen Sampling-Schlüssel hat). Fehlt `displayFamily`, gilt `family` gespiegelt. */
-export interface ApiModelInfo { id: string; family?: FamilyId; displayFamily?: ModelFamilyId; aliasOf?: string }
+ *  das keinen Sampling-Schlüssel hat). Fehlt `displayFamily`, gilt `family` gespiegelt.
+ *  `vision` ist additiv in API v1 (`version` bleibt 1) und **optional**: ob das Modell Bilder liest, vom Manager aus Familie und Alias
+ *  abgeleitet (code-kit `modelTraits`), nicht gespeichert. Ein älterer Manager liefert das Feld nicht, das heißt `"unknown"`, nie `"no"`.
+ *  Gelesen wird mit {@link modelVision}, nicht direkt: der Wert kommt von einem fremden Plugin. */
+export interface ApiModelInfo { id: string; family?: FamilyId; displayFamily?: ModelFamilyId; aliasOf?: string; vision?: ModelVision }
+/** Liest das Modell Bilder? `"unknown"` ist kein `"no"`: ein Konsument darf darauf hinweisen, aber nichts sperren oder ausblenden.
+ *  Dieselben Werte wie `VisionSupport` in code-kit `capabilities`; hier eigen, damit dieser Vertrag das Modul nicht nachzieht. */
+export type ModelVision = "yes" | "no" | "unknown";
 /** Transportwahl eines Endpunkts — additiv, Opt-in (Spec § Baustein 2, Vertragsentscheidung
  *  2026-09-27). Fehlt das Feld, ist der Endpunkt `"http"` wie bisher; `apiVersion` bleibt 1.
  *  `shortcut` ist nur bei `transport: "shortcuts"` gesetzt (Kurzbefehl-Name + Timeout, kommen aus
@@ -134,7 +140,8 @@ export interface EndpointSourceResult {
   /** Nur vom Manager-Pfad gesetzt (lokale Endpunkte kennen nur `"http"`); additiv, Opt-in. */
   transport?: EndpointTransport;
   shortcut?: ShortcutTransportConfig;
-  /** Modell-Tabelle des Managers (nur Manager-Pfad), damit ein Aufruf mit anderem Modell dessen Familie und Alias kennt. */
+  /** Modell-Tabelle des Managers (nur Manager-Pfad), damit ein Aufruf mit anderem Modell dessen Familie und Alias kennt. Ob ein Modell Bilder
+   *  liest: `modelVision(model, models)`. */
   models?: ApiModelInfo[];
   /** Die `id` des `ResolvedEndpoint`, das der Manager geliefert hat (`resolve` wie `materialize`): der Endpunkt, der diese Quelle trägt. Gesetzt genau dann, wenn `kind === "manager"`, ein `config` aufgelöst wurde
    *  und die `id` ein nicht-leerer String ist (Formprüfung statt Vertrauen: ein Fremdplugin liefert vielleicht keine). Lokal, ohne `config` und ohne brauchbare `id` fehlt es: unbekannt bleibt unbekannt, nie geraten
@@ -165,6 +172,25 @@ export function describeModel(model: string, models: ApiModelInfo[] | undefined)
   return { family, familySource, sentModel, ...(displayFamily ? { displayFamily } : {}) };
 }
 
+const asVision = (v: unknown): ModelVision => (v === "yes" || v === "no" ? v : "unknown");
+
+/** Was der Manager über Bilder bei `model` sagt (Auswahlname oder gesendete Schreibweise). Die Zeile des Modells entscheidet; hat die
+ *  gesendete Schreibweise keine eigene, gelten die Zeilen, die per `aliasOf` auf sie zeigen, sofern sie sich einig sind. Alles andere ist
+ *  `"unknown"`: keine Tabelle, keine Zeile, ein Manager ohne das Feld, ein ungültiger Wert. Wirft nie. */
+export function modelVision(model: string, models: ApiModelInfo[] | undefined): ModelVision {
+  const rows = Array.isArray(models) ? models.filter((m) => !!m) : [];
+  const row = rows.find((m) => m.id === model);
+  if (row) return asVision(row.vision);
+  const [first, ...others] = rows.filter((m) => m.aliasOf === model).map((m) => asVision(m.vision));
+  return first !== undefined && others.every((v) => v === first) ? first : "unknown";
+}
+
+/** Die Tabelle eines fremden Plugins, bevor sie weitergereicht wird: ein ungültiges `vision` wird `"unknown"`, ein fehlendes bleibt fehlend. */
+function checkedModels(models: ApiModelInfo[]): ApiModelInfo[] {
+  if (!Array.isArray(models)) return models;
+  return models.map((m) => (m?.vision === undefined || asVision(m.vision) === m.vision ? m : { ...m, vision: "unknown" }));
+}
+
 function modelOf(choice: EndpointChoice | undefined, fallback: string | undefined): string {
   return choice?.model?.trim() || fallback?.trim() || "";
 }
@@ -193,7 +219,7 @@ async function finish(
   // Das Standardmodell in DERSELBEN Schreibweise wie sentModel — sonst meldet der Abschnitt
   // „Anfrage" eine JIT-Abweichung, wo nur der Alias greift.
   if (manager?.defaultModel) out.defaultModel = describeModel(manager.defaultModel, manager.models).sentModel;
-  if (manager?.models) out.models = manager.models;
+  if (manager?.models) out.models = checkedModels(manager.models);
   if (manager?.transport) out.transport = manager.transport;
   if (manager?.shortcut) out.shortcut = manager.shortcut;
   if (base.kind === "manager" && base.config && typeof manager?.id === "string" && manager.id !== "") out.endpointId = manager.id;

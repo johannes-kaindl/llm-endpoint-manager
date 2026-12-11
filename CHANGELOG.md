@@ -4,6 +4,12 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- New command line action `llm-endpoint-manager:inspect id=<id>` (context length and model type, read-only).
+- The plugin API and command line report per model whether it can read images.
+- The help row in the settings has a new **Request a feature** button.
+
 ## [0.14.2] — 2026-12-10
 
 ### Fixed
