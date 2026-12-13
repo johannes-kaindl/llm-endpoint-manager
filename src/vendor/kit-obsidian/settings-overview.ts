@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.149.0, src/obsidian/settings-overview.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.152.0, src/obsidian/settings-overview.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** settings-overview — die ganze Einstellungsseite aus benannten Bereichen (Einstellungs-Angleichung Runde 1, 2026-12-05).
  *
  *  Vertrag: `settingsOverviewDefinitions({ help, areas, lang?, texts? }) → SettingDefinitionItem[]`, das Ergebnis von `getSettingDefinitions()` im Ganzen.
@@ -32,7 +32,7 @@
  *
  *  **Kein Sprung auf eine Unterseite:** Obsidian hat dafür keine öffentliche API. Befehle und Meldungen öffnen mit `openPluginSettings(app, manifest.id)` den Tab; den Weg zeigt das Warnzeichen. */
 import type {
-  PluginSettingTab, SettingDefinitionGroup, SettingDefinitionItem, SettingDefinitionList, SettingDefinitionPage, SettingDefinitionRender, SettingGroupItem,
+  PluginSettingTab, Setting, SettingDefinitionGroup, SettingDefinitionItem, SettingDefinitionList, SettingDefinitionPage, SettingDefinitionRender, SettingGroupItem,
 } from "obsidian";
 import { helpSettingDefinition, helpSettingDefinitionFor, type HelpSettingForOptions, type HelpSettingOptions } from "./help-setting";
 import { bindUnit, refreshSettingsTab } from "./settings_walker";
@@ -45,7 +45,8 @@ export type SettingsFixedAreaKind = "storage" | "appearance" | "connection" | "a
 const FIXED_ORDER: readonly SettingsFixedAreaKind[] = ["storage", "appearance", "connection", "advanced"];
 
 interface SettingsAreaBase {
-  /** Die Zeilen des Bereichs; Gruppen, Listen und Seiten sind erlaubt. */
+  /** Die Zeilen des Bereichs; Gruppen, Listen und Seiten sind erlaubt. Die Liste ist bewusst nicht an die Schlüssel des Plugins gebunden (Kit-Zeilen tragen `string`). Handgeschriebene Zeilen
+   *  bindet der Verbraucher selbst: `items: [ … ] satisfies SettingDefinitionItem<keyof PluginSettings>[]`, dann bricht ein Tippfehler im `key` den Build, auch in einer Gruppe. */
   items: readonly SettingDefinitionItem[];
   /** Kurzwert am Eintrag der Unterseite (unter der Schwelle: in der Warnzeile). */
   displayValue?: string | (() => string);
@@ -271,15 +272,22 @@ function section(area: Area, texts: SettingsOverviewTexts): SettingDefinitionIte
 }
 
 /** Obsidians Einstellungssuche ruft `name.toLowerCase()` an jeder Blattzeile: eine Zeile ohne `name` lässt jede Suche werfen, auch nach Kern-Einstellungen (gemessen 1.15.1 an local-image-generator 0.27.0).
- *  Der Typ verlangt `name`, ein Träger mit lockerem Objekt liefert ihn trotzdem nicht. Kopiert wird nur, was sich ändert; alle übrigen Definitionen bleiben dieselben Objekte. */
+ *  Der Typ verlangt `name`, ein Träger mit lockerem Objekt liefert ihn trotzdem nicht. Eine namenlose Erklärzeile nur mit `desc` bekommt außerdem ein `render`: Obsidian zeichnet eine Zeile nur
+ *  mit `name`, `render`, `control` oder `action` (gelesen im Programm 1.15.1), mit leerem Namen also nie. Eine benannte Zeile ohne die drei zeichnet es selbst. Kopiert wird nur, was sich ändert; alle übrigen Definitionen bleiben dieselben Objekte. */
 function named(item: SettingDefinitionItem): SettingDefinitionItem {
   const def = item as { type?: string; name?: unknown; items?: SettingDefinitionItem[] };
   if (Array.isArray(def.items)) {
     const items = def.items.map(named);
     return items.some((child, i) => child !== def.items?.[i]) ? ({ ...item, items } as SettingDefinitionItem) : item;
   }
-  if (def.type !== undefined || typeof def.name === "string") return item;
-  return { ...item, name: "" };
+  if (def.type !== undefined) return item;
+  const row = item as { desc?: string | DocumentFragment; control?: unknown; render?: unknown; action?: unknown };
+  const name = typeof def.name === "string" ? def.name : "";
+  const desc = row.desc;
+  if (name === "" && desc && !row.control && !row.render && !row.action) {
+    return { ...item, name, render: (setting: Setting) => { setting.setName(name).setDesc(desc); } } as SettingDefinitionItem;
+  }
+  return typeof def.name === "string" ? item : { ...item, name };
 }
 
 /** Die ganze Einstellungsseite: Hilfe-Zeile, dann Unterseiten (ab {@link SETTINGS_PAGE_THRESHOLD} Zeilen) oder Abschnitte. Rein aus den Angaben gebaut, bei jedem `getSettingDefinitions()` neu aufzurufen. */

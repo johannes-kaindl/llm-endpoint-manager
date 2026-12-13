@@ -1,4 +1,4 @@
-// vendored from code-kit@0.123.0, src/ts/pure/cli-contract.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.124.0, src/ts/pure/cli-contract.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // cli-contract — the contract for plugin commands at the Obsidian CLI: command names, the reserved parameters, the envelope a
 // command answers with under `format=json`, the text form, the error codes, the status command, and the checks that hold a
 // plugin to all of it. Platform-neutral: nothing here imports `obsidian`. The helper that calls `registerCliHandler` lives in
@@ -886,6 +886,53 @@ export class CliActionError extends Error {
     this.code = code;
     this.hint = hint;
     this.extra = extra;
+  }
+}
+
+/** Options of {@link cliSealed} and {@link cliSealedSync}. */
+export interface CliSealedOptions {
+  /** Sees every foreign error before it is replaced: to log it (the answer never carries it), or to map the error kinds of
+   *  the plugin to sentences of its own by RETURNING a {@link CliActionError}. Anything else it returns is ignored; what it
+   *  throws is sealed like the error itself, unless that is a {@link CliActionError}. Synchronous. */
+  onForeign?: (error: unknown) => CliActionError | void;
+}
+
+/** What leaves instead of `error`. `instanceof` on purpose, not the shape test of {@link cliErrorOf}: a foreign error that
+ *  happens to carry a `code` such as `refused` would otherwise take its message out with it. */
+function sealedError(error: unknown, message: string, hint: string | undefined, opts: CliSealedOptions): CliActionError {
+  if (error instanceof CliActionError) return error;
+  try {
+    const own: unknown = opts.onForeign?.(error);
+    if (own instanceof CliActionError) return own;
+  } catch (e) {
+    if (e instanceof CliActionError) return e;
+  }
+  return new CliActionError("failed", message, hint);
+}
+
+/**
+ * Runs `work` and lets only sentences of the plugin leave it: a {@link CliActionError} passes unchanged, everything else that
+ * is thrown is replaced as a whole by `failed` with `message` and `hint` (no `cause`, no part of the old message). For the
+ * frame of an action that handles secrets or note text, where {@link cliErrorOf} would carry the thrown message out.
+ *
+ * It seals what is THROWN, nothing else: a result, and the message of an own `CliActionError` (a plugin that puts foreign text
+ * or a key into one masks it itself), go out as they are.
+ */
+export async function cliSealed<T>(work: () => T | Promise<T>, message: string, hint?: string, opts: CliSealedOptions = {}): Promise<T> {
+  try {
+    return await work();
+  } catch (e) {
+    throw sealedError(e, message, hint, opts);
+  }
+}
+
+/** {@link cliSealed} for a synchronous reader, the state callback of the status command. Not for a `work` that returns a
+ *  promise: its rejection would pass by. */
+export function cliSealedSync<T>(work: () => T, message: string, hint?: string, opts: CliSealedOptions = {}): T {
+  try {
+    return work();
+  } catch (e) {
+    throw sealedError(e, message, hint, opts);
   }
 }
 

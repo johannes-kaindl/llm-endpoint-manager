@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.149.0, src/obsidian/request.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.152.0, src/obsidian/request.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /**
  * `requestWithTimeout` (Welle 39, kw39b, Teil B): Obsidians `requestUrl` mit Frist und Fehler als Wert. Eine Anfrage liefert immer ein Ergebnis, nie einen Wurf:
  * `{ ok: true, status, headers, text, arrayBuffer, json() }` für 2xx, sonst `{ ok: false, kind, status, message, headers, text }` mit `kind`
@@ -48,6 +48,8 @@ import { requestUrl, type RequestUrlParam, type RequestUrlResponse } from "obsid
 import { withTimeout, type TimeoutTimers } from "../kit/timeout";
 import { errorMessage } from "../kit/error-message";
 import { isSecretName, redactKeys, redactText } from "../kit/redact";
+import { bytesToBase64 } from "../kit/data-url";
+import type { CapabilityFetch } from "../kit/capabilities";
 import { realClock } from "./clock";
 
 /** Art eines Fehlschlags: keine Antwort binnen der Frist, keine HTTP-Antwort, oder eine HTTP-Antwort außerhalb 2xx. */
@@ -159,4 +161,89 @@ export async function requestWithTimeout(params: RequestUrlParam, opts: RequestW
   }
   const raced = await withTimeout(work, opts.timeoutMs, opts.timers ?? realClock);
   return raced.timedOut ? failure("timeout", `no answer within ${opts.timeoutMs} ms`, p) : raced.value;
+}
+
+/** Anfrage von {@link requestJson}. `body`: Text geht unverändert raus, `Uint8Array`/`ArrayBuffer` als Bytes (eine Teilansicht wird auf ihre Bytes zugeschnitten),
+ *  alles andere als JSON mit `Content-Type: application/json`, sofern weder `contentType` noch eine Content-Type-Kopfzeile mitkommt. Ohne `method` gilt GET, mit Körper POST. */
+export interface JsonRequest {
+  url: string;
+  method?: string;
+  headers?: Record<string, string>;
+  body?: unknown;
+  contentType?: string;
+}
+
+/** Antwort von {@link requestJson}. Der Status bleibt auch außerhalb 2xx (0 ohne HTTP-Antwort). `json`, `text`, `arrayBuffer` lesen erst beim Zugriff. */
+export interface JsonResponse {
+  /** Status 200 bis 299. */
+  ok: boolean;
+  status: number;
+  /** `null` bei 2xx, sonst die Art des Fehlschlags. */
+  failure: RequestFailureKind | null;
+  /** Geschwärzter Kurztext des Fehlschlags, sonst leer. */
+  message: string;
+  headers: Record<string, string>;
+  /** Der geparste Körper; `undefined`, wenn er kein JSON ist oder keine Antwort kam. */
+  readonly json: unknown;
+  /** Der rohe Körper (ungeschwärzt), auch bei HTTP-Fehlern; leer ohne Antwort. */
+  readonly text: string;
+  /** Die Bytes einer 2xx-Antwort, sonst leer. */
+  readonly arrayBuffer: ArrayBuffer;
+  /** Die Bytes einer 2xx-Antwort als Base64, sonst leer. */
+  base64(): string;
+}
+
+function jsonParams(req: JsonRequest): RequestUrlParam {
+  const out: RequestUrlParam = { url: req.url, method: req.method ?? (req.body === undefined ? "GET" : "POST") };
+  if (req.headers) out.headers = req.headers;
+  let contentType = req.contentType;
+  const body = req.body;
+  if (typeof body === "string" || body instanceof ArrayBuffer) out.body = body;
+  else if (body instanceof Uint8Array) out.body = new Uint8Array(body).buffer;
+  else if (body !== undefined) {
+    out.body = JSON.stringify(body);
+    if (contentType === undefined && !Object.keys(req.headers ?? {}).some((k) => k.toLowerCase() === "content-type")) contentType = "application/json";
+  }
+  if (contentType !== undefined) out.contentType = contentType;
+  return out;
+}
+
+function parsed(text: string): unknown {
+  try { return JSON.parse(text) as unknown; } catch { return undefined; }
+}
+
+function jsonResponse(r: RequestResult): JsonResponse {
+  const bytes = (): ArrayBuffer => (r.ok ? r.arrayBuffer : new ArrayBuffer(0));
+  return {
+    ok: r.ok, status: r.status, failure: r.ok ? null : r.kind, message: r.ok ? "" : r.message, headers: r.headers,
+    get json(): unknown { return parsed(r.text); },
+    get text(): string { return r.text; },
+    get arrayBuffer(): ArrayBuffer { return bytes(); },
+    base64: () => (r.ok ? bytesToBase64(new Uint8Array(r.arrayBuffer)) : ""),
+  };
+}
+
+/** {@link requestWithTimeout} für JSON-Schnittstellen (W47 E5): Status behalten, Nicht-JSON → `json: undefined`, Frist, Bytes/Base64; wirft nie.
+ *  Träger der früheren Hüllen: vault-retrieval `obsidian/http`, koda-agent `obsidian/http-probe`, local-image-generator `obsidian/http`,
+ *  image-to-markdown `obsidian/http`, vault-crews `obsidian/transports`. Benannte Unterschiede: die Frist ist Pflicht-Parameter (local-image-generator 30 min,
+ *  Proben Sekunden; vault-retrieval, koda-agent und vault-crews hatten keine); ein Netzfehler oder eine Frist ist ein Wert (`failure`), wer einen Wurf braucht, wirft selbst. */
+export async function requestJson(req: JsonRequest, opts: RequestWithTimeoutOptions): Promise<JsonResponse> {
+  let params: RequestUrlParam;
+  try {
+    params = jsonParams(req);
+  } catch (err) {
+    return jsonResponse(failure("network", errorMessage(err), { url: req.url, ...(req.headers ? { headers: req.headers } : {}) }));
+  }
+  return jsonResponse(await requestWithTimeout(params, opts));
+}
+
+/** `CapabilityFetch` (code-kit) mit Frist je Anfrage: 2xx mit JSON → `{ json }`, sonst `null`, nie ein Wurf. Gegenstück zu `requestUrlCapabilityFetch`
+ *  (`backend-probe`, ohne Frist, ein Netzfehler wirft); Herkunft llm-endpoint-manager `capabilityFetch`. */
+export function createCapabilityFetch(opts: RequestWithTimeoutOptions): CapabilityFetch {
+  return async (req) => {
+    const r = await requestWithTimeout({ url: req.url, method: req.method ?? "GET", ...(req.headers ? { headers: req.headers } : {}), ...(req.body !== undefined ? { body: req.body } : {}) }, opts);
+    if (!r.ok) return null;
+    const json = r.json();
+    return json.ok ? { json: json.value } : null;
+  };
 }

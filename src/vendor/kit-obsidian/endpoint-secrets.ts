@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.149.0, src/obsidian/endpoint-secrets.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.152.0, src/obsidian/endpoint-secrets.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Schlüsselbund für die LOKALE Endpunkt-Liste eines Plugins ohne Endpoint-Manager.
  *
  *  Die Liste persistiert `secretId` statt `apiKey`; der Schlüssel lebt im Obsidian-Schlüsselbund
@@ -12,6 +12,7 @@
 import type { App } from "obsidian";
 import { secretIdFor, type SecretStore } from "../kit/secrets";
 import { errorMessage } from "../kit/error-message";
+import { isRecord } from "../kit/is-record";
 import { obsidianSecretStore, secretStorageAvailable } from "./secrets";
 import { ensureEndpointIds, hydrateEndpointSecrets, migrateEndpointSecrets, type EndpointConfig } from "../kit/endpoint_config";
 import type { EndpointSecretHook } from "../kit/endpoint-secret-hook";
@@ -160,6 +161,56 @@ export function migrateStoredEndpoints<T extends EndpointConfig>(o: {
   } catch (e) {
     warn(e);
   }
+}
+
+/** Wie {@link migrateStoredEndpoints}, aber auf den Zeilen, wie sie in `data.json` stehen, vor jeder Prüfung: für den Fall, dass beim Laden Zeilen verworfen werden und das
+ *  Speichern der geprüften Liste sie aus `data.json` entfernte. Angefasst wird nur ein Objekt mit nicht leerem String-`apiKey` und einer `id`, die ein Text ist oder fehlt (eine
+ *  fehlende oder fremde bekommt wie bei {@link migrateLocalEndpoints} eine neue); es verliert `apiKey` und bekommt `id` und `secretId`. Jede andere Zeile, auch eine ungültige,
+ *  geht als dasselbe Objekt an `persist`. Ohne Schlüsselbund, der den Wert nachweislich zurückgibt, bleibt die Zeile. Wirft nie.
+ *
+ *  Vor dem Prüfen der Einstellungen rufen und mit den zurückgegebenen `rows` weiterladen: wer danach den alten Stand speichert, schreibt den Klartext wieder hin. */
+export function migrateRawEndpointKeys(o: {
+  app: App; pluginId: string; rows: unknown[]; persist(rows: unknown[]): void | Promise<void>;
+}): { rows: unknown[]; changed: boolean } {
+  const warn = (e: unknown): void => {
+    console.warn(`${o.pluginId}: could not move endpoint API keys out of data.json, trying again later: ${errorMessage(e)}`);
+  };
+  const unchanged = { rows: o.rows, changed: false };
+  let rows: unknown[];
+  try {
+    if (!Array.isArray(o.rows)) return unchanged;
+    // Je Zeile ein Stellvertreter in derselben Reihenfolge, nur mit dem, was die Migration braucht. Auch eine Zeile ohne Klartext belegt ihren Schlüsselbund-Eintrag.
+    const moving = new Set<number>();
+    const stubs = o.rows.map((row, i): EndpointConfig => {
+      if (!isRecord(row)) return { url: "" };
+      const { apiKey, id, secretId } = row;
+      const claim = typeof secretId === "string" ? { secretId } : {};
+      if (typeof apiKey !== "string" || !apiKey.trim() || !(id === undefined || id === null || typeof id === "string")) return { url: "", ...claim };
+      moving.add(i);
+      return { url: "", apiKey, ...(id ? { id } : {}), ...claim };
+    });
+    if (moving.size === 0) return unchanged;
+    const moved = migrateLocalEndpoints(o.app, o.pluginId, stubs).list;
+    let changed = false;
+    rows = o.rows.map((row, i) => {
+      const stub = moved[i];
+      if (!moving.has(i) || stub === undefined || stub.apiKey !== undefined || !stub.secretId) return row;
+      changed = true;
+      const { apiKey: _drop, ...rest } = row as Record<string, unknown>;
+      return { ...rest, id: stub.id, secretId: stub.secretId };
+    });
+    if (!changed) return unchanged;
+  } catch (e) {
+    warn(e);
+    return unchanged;
+  }
+  // Eigener Block: die Schlüssel liegen jetzt im Schlüsselbund, auch wenn das Speichern wirft.
+  try {
+    void Promise.resolve(o.persist(rows)).catch(warn);
+  } catch (e) {
+    warn(e);
+  }
+  return { rows, changed: true };
 }
 
 /** Kopien der Liste mit `apiKey` aus dem Schlüsselbund — für `authHeaders` und Clients. */

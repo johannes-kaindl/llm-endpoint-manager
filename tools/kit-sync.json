@@ -1,10 +1,10 @@
 {
   "sources": {
     "obsidian-kit": {
-      "ref": "0.149.0"
+      "ref": "0.152.0"
     },
     "code-kit": {
-      "ref": "0.123.0"
+      "ref": "0.124.0"
     }
   },
   "targets": [
@@ -52,6 +52,8 @@
         "redact",
         "num",
         "regexp-escape",
+        "typed-emitter",
+        "data-url",
         "backend-probe",
         "cli-contract"
       ]

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.149.0, src/obsidian/cli-actions.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.152.0, src/obsidian/cli-actions.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** cli-actions — binds a plugin's actions to the Obsidian CLI (`Plugin.registerCliHandler`, Obsidian 1.12.2) under the contract of code-kit
  *  `pure/cli-contract`. A plugin describes its actions and hands them over once in `onload`; this module registers `<plugin-id>:status` and one
  *  command per action, checks what the CLI handed to the handler, resolves `path=`, `file=` and `folder=`, catches whatever the action throws
@@ -220,6 +220,32 @@ export function cliMarkdownFile(file: TFile): TFile {
 export function cliTargetNote(call: Pick<CliCall, "target">): TFile {
   if (call.target?.kind !== "file") throw new CliActionError("usage", "this action needs one note", "Give path= or file=.");
   return cliMarkdownFile(call.target.file);
+}
+
+export interface CliTargetFileOptions {
+  /** What the action needs, with its article: "an SVG file", "a JSON file", "a file". */
+  noun: string;
+  /** Allowed extensions without the dot, compared without regard to case. */
+  extensions?: readonly string[];
+  /** A check of your own (audio: a predicate over the path); it counts beside `extensions`. */
+  accepts?: (file: TFile) => boolean;
+  /** The hint of the refusal when the file is of another kind. */
+  hint?: string;
+}
+
+/** The one file of a kind an action works on, the counterpart of {@link cliTargetNote}. Throws a `CliActionError` `usage` when the call names none,
+ *  a folder, or a file that `extensions` or `accepts` turns down. With neither of the two every file counts.
+ *  Carriers (read 2026-12-13): json-editor, svg-studio, audio-interface, image-to-markdown, three-d-codeblocks; svg-studio is the form followed.
+ *  @example cliTargetFile(call, { noun: "an SVG file", extensions: ["svg"], hint: "Give a .svg file." }) */
+export function cliTargetFile(call: Pick<CliCall, "target">, options: CliTargetFileOptions): TFile {
+  const { noun, extensions, accepts, hint } = options;
+  if (call.target?.kind !== "file") throw new CliActionError("usage", `this action needs one ${noun.replace(/^an? /, "")}`, "Give path= or file=.");
+  const { file } = call.target;
+  const extension = file.extension.toLowerCase();
+  if ((extensions !== undefined && !extensions.some((e) => e.toLowerCase() === extension)) || accepts?.(file) === false) {
+    throw new CliActionError("usage", `${file.path} is not ${noun}`, hint);
+  }
+  return file;
 }
 
 /** How an answer names what it referred to: the path of the file, `folder <path>`, or `the whole vault`. */

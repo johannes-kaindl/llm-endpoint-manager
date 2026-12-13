@@ -1,4 +1,5 @@
-// vendored from obsidian-kit@0.149.0, src/apps/llm-endpoint-manager/core/api.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.152.0, src/apps/llm-endpoint-manager/core/api.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+import { createEmitter } from "../../../kit/typed-emitter";
 import { createModelListCache } from "../../../kit/model-list-cache";
 import { redactKeys } from "../../../kit/redact";
 import { errorMessage } from "../../../kit/error-message";
@@ -68,7 +69,7 @@ function toResolved(m: Materialized): ResolvedEndpoint {
 export function createManagerApi(deps: ApiDeps): ManagerApiHandle {
   const reachability = createReachabilityCache(() => deps.now());
   const models = createModelListCache();
-  const listeners = new Set<() => void>();
+  const emitter = createEmitter<{ changed: undefined }>();
   const callers: CallerRecord[] = [];
   const token = (sid: string): string | null => deps.secrets.get(sid);
   const record = (caller: string | undefined, capability?: Capability): void => {
@@ -78,7 +79,7 @@ export function createManagerApi(deps: ApiDeps): ManagerApiHandle {
   };
   const safeProbe = (m: Materialized): Promise<boolean> => deps.probe(m, m.ep.provider).catch(() => false);
   const find = (id: string): ManagedEndpoint | undefined => deps.settings().endpoints.find((e) => e.id === id);
-  const notifyChanged = (): void => { for (const cb of [...listeners]) { try { cb(); } catch { /* Fremd-Callback */ } } };
+  const notifyChanged = (): void => { emitter.emit("changed", undefined); };
 
   const api: ManagerApi = {
     version: LLM_ENDPOINT_MANAGER_API_VERSION,
@@ -139,7 +140,7 @@ export function createManagerApi(deps: ApiDeps): ManagerApiHandle {
       notifyChanged();
       return out.result satisfies ImportResult;
     },
-    on(_event, cb) { listeners.add(cb); return () => { listeners.delete(cb); }; },
+    on(_event, cb) { return emitter.on("changed", () => { cb(); }); },
   };
 
   return {

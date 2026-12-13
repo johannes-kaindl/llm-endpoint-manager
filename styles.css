@@ -188,7 +188,6 @@
 .lem-keychain-status, .lem-consumers-empty, .lem-row-note { font-size: var(--font-ui-small); color: var(--text-muted); padding: var(--size-4-3) calc(var(--size-4-4) + var(--size-2-2)); }
 /* Im Block-Wirt der Kartengruppe gibt SETTING_BODY_HOST_CSS den Seitenabstand (die styles.css des Plugins trägt die Konstante): der eigene käme doppelt. */
 .setting-group .okit-setting-body .lem-keychain-status, .setting-group .okit-setting-body .lem-consumers-empty, .setting-group .okit-setting-body .lem-row-note { padding-inline: 0; }
-.setting-group .okit-setting-body .setting-item-heading.lem-model-head { padding-inline: 0; }
 
 /* Knopfreihe der Vorlagen unter der Endpunkt-Liste: bricht um, statt am rechten Rand abgeschnitten zu werden (sechs Knöpfe seit der Claude-Vorlage). */
 .lem-presets .setting-item-control { flex-wrap: wrap; justify-content: flex-start; }

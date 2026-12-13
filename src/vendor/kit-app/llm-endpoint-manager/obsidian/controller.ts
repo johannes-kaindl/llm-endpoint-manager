@@ -1,6 +1,7 @@
-// vendored from obsidian-kit@0.149.0, src/apps/llm-endpoint-manager/obsidian/controller.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.152.0, src/apps/llm-endpoint-manager/obsidian/controller.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { Notice, type App, type Plugin } from "obsidian";
 import { t } from "../../../kit/i18n";
+import { isRecord } from "../../../kit/is-record";
 import { MemorySecretStore, type SecretStore } from "../../../kit/secrets";
 import { obsidianSecretStore, secretStorageAvailable } from "../../../kit-obsidian/secrets";
 import { createShortcutsBridge, type ShortcutsBridge } from "../../../kit-obsidian/shortcuts-bridge";
@@ -85,6 +86,30 @@ export class EndpointManagerController {
     if (r.complete) this.settings.migrations = { ...this.settings.migrations, embeddingOnChatModels: true };
     await this.saveSettings();
     if (done.length > 0) new Notice(t("notice.embeddingDropped", done.join(", ")), 20000);
+  }
+
+  /** `data.json` wurde von außen geschrieben (Sync, anderes Werkzeug): neu lesen, sonst überschreibt der nächste Speichervorgang die fremde Änderung
+   *  (gemessen 2026-12-13, Obsidian 1.15.1). Eine unlesbare oder halbe Datei ändert nichts; gleicher Inhalt meldet nichts, sonst zeichnete der Tab
+   *  mitten in einer Eingabe neu. Die Meldung des Lesefehlers bleibt draußen: sie kann ein Stück der Datei samt Adresse tragen. */
+  async reloadSettings(): Promise<void> {
+    const before = this.settings;
+    let raw: unknown;
+    try {
+      raw = await this.plugin.loadData();
+    } catch {
+      console.warn(`[${LLM_ENDPOINT_MANAGER_PLUGIN_ID}] data.json changed on disk but could not be read`);
+      return;
+    }
+    // Wurde währenddessen selbst gespeichert, steht der eigene Stand schon in der Datei; das Gelesene wäre älter.
+    if (this.settings !== before || !isRecord(raw) || !Array.isArray(raw.endpoints)) return;
+    const next = loadSettings(raw);
+    // Die Marke einer einmaligen Bereinigung geht nie verloren (sonst liefe sie beim nächsten Start erneut).
+    if (before.migrations) next.migrations = { ...before.migrations, ...next.migrations };
+    // Beide Seiten durch denselben Leser, damit die Reihenfolge der Schlüssel nicht als Änderung zählt.
+    if (JSON.stringify(loadSettings(toPersisted(before))) === JSON.stringify(next)) return;
+    this.settings = next;
+    for (const e of [...before.endpoints, ...next.endpoints]) this.handle.invalidateUrl(e.url);
+    this.handle.notifyChanged();
   }
 
   /** Der EINZIGE Weg nach data.json — über toPersisted, nie mit apiKey. */

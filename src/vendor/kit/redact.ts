@@ -1,4 +1,4 @@
-// vendored from code-kit@0.123.0, src/ts/pure/redact.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.124.0, src/ts/pure/redact.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // uebernommen aus ghostline/src/core/context.ts (redactText) und settings-assistant/src/core/secrets.ts (redactFields), 2026-10-09; vault-crews/src/core/redact.ts und llm-lab/src/core/redact_secrets.ts + redact_pii.ts (redactKeys, redactKeysInValue, createPiiRedactor), 2026-10-10
 import { escapeRegExp } from "./regexp-escape";
 /** Redaction of secrets, in two entry points (plus a reversible session for text): over free
@@ -22,6 +22,8 @@ import { escapeRegExp } from "./regexp-escape";
  *  - `redactKeys` / `redactKeysInValue` blank a LIST OF KNOWN KEYS (the apiKeys of the configured
  *    endpoints) in text or in a whole value, and any `Bearer <token>` echo. Origin: vault-crews'
  *    `redactSecrets` / `redactRunState` and llm-lab's `redactSecrets` / `redactRecordSecrets`, one copy chain.
+ *  - `redactUrlCredentials` rewrites the credentials in the addresses a text names (userinfo, secret query values);
+ *    `publicUrl` / `publicLabel` rebuild an address so that it may be shown, `urlSecrets` lists what in it is secret.
  *  - `createPiiRedactor` replaces e-mail addresses, IBANs, phone numbers and credentials in URLs by
  *    numbered placeholders that stay the same for the same value across calls (training data, traces).
  *    Origin: llm-lab's `createPiiRedactor`.
@@ -41,6 +43,9 @@ import { escapeRegExp } from "./regexp-escape";
  *  with one global counter, llm-lab's traces and datasets hold `[EMAIL_1]` with a counter per label —
  *  re-expressing it would change every placeholder already written. `createPiiRedactor` therefore takes a
  *  `format(label, n)` and keeps the old shape as its default.
+ *
+ *  **Limits of the JWT rule:** a token whose dots are URL-encoded (`%2E`) stays; so does an unsigned one (`alg: none`, empty signature) and one with a
+ *  signature under 16 characters, a header with whitespace BEFORE the brace (behind it any JSON whitespace is read) and one whose first key is no name (`{"1":…`, `eyI…`); of an encrypted token (five parts) only the first three go, and none if its key part is empty (`alg: dir`).
  *
  *  Rule sets are exported separately so a consumer picks the set it applies:
  *  {@link SECRET_REDACT_RULES} (keys, tokens, Bearer, PEM) and {@link EMAIL_REDACT_RULE}.
@@ -75,12 +80,15 @@ const KEY_RULE: readonly [RegExp, string] = [/(^|[^a-z])((?:sk|rk|pk|ghp|gho|git
 const GLUED_LONG_KEY_RULE: readonly [RegExp, string] = [/(?:ghp|gho|github_pat|xoxb|xoxp)[-_][A-Za-z0-9_-]{12,}/g, "[redacted-token]"];
 const AKIA_RULE: readonly [RegExp, string] = [/(^|[^A-Z])(AKIA[0-9A-Z]{16})\b/g, "[redacted-token]"];
 
-// A JSON Web Token (Welle 46): a base64url header (`eyJ` is base64 of `{"`, the smallest header `{"alg":"HS256"}` has 20 characters), a payload and a
-// signature, joined by dots; read after any character. The match takes the whole run from its `eyJ` and the dotted part only when it is there (group 1),
-// so no run is read again from a later `eyJ`: a pattern that demands the dot is quadratic on `eyJeyJeyJ…`. Without group 1 nothing is replaced
+// A JSON Web Token (Welle 46): a base64url header (the smallest header `{"alg":"HS256"}` has 20 characters), a payload and a
+// signature, joined by dots; read after any character. The header starts with `eyJ` (base64 of `{"`) or, written with whitespace behind the brace (Welle 47),
+// with `eyA` (space) / `ew` + `o`, `0`, `k` (line feed, carriage return, tab) followed by `g i J K N` (the next byte: space, quote, tab, line feed, carriage
+// return). Not simply `e[wy]`: that blanks property chains (`this.viewModelConfiguration.id.someVeryLongPropertyName`).
+// The match takes the whole run from its header start and the dotted part only when it is there (group 1),
+// so no run is read again from a later start: a pattern that demands the dot is quadratic on `eyJeyJeyJ…`. Without group 1 nothing is replaced
 // (`TAIL_RULES`). The signature stops before `-----`, so a PEM
 // BEGIN line glued to it stays for the key rules. It stands before the key rules: a `pk_…` inside a signature would otherwise cut the token and leave the rest in clear text.
-const JWT_RULE: readonly [RegExp, string] = [/eyJ[A-Za-z0-9_-]{13,}(\.[A-Za-z0-9_-]{2,}\.(?:(?!-----)[A-Za-z0-9_-]){16,})?/g, "[redacted-token]"];
+const JWT_RULE: readonly [RegExp, string] = [/e(?:yJ|(?:yA|w[0ko])[giJKN])[A-Za-z0-9_-]{13,}(\.[A-Za-z0-9_-]{2,}\.(?:(?!-----)[A-Za-z0-9_-]){16,})?/g, "[redacted-token]"];
 
 /** Keys, tokens (JWT included), Bearer headers and PEM private-key blocks. */
 export const SECRET_REDACT_RULES: RedactRules = [
@@ -320,11 +328,144 @@ export function redactKeysInValue<T>(value: T, keys: readonly (string | undefine
   return JSON.parse(redactNeedles(json, keyNeedles(keys), mask)) as T;
 }
 
+// ---- credentials in addresses --------------------------------------------------------------
+// Lifted (Welle 47) out of llm-endpoint-manager `core/cli-view.ts` (publicUrl, publicLabel, addressSecrets), settings-assistant
+// `core/cli-view.ts` (the text rules) and anysource-sideloader `core/address.ts` (strip mode). Two questions, two answers: a
+// TEXT that names addresses is rewritten where a credential stands ({@link redactUrlCredentials}); an ADDRESS that is shown is
+// rebuilt from the parts that may show ({@link publicUrl}), and in doubt nothing of it shows.
+
+// Userinfo in running text: behind `//` up to the last `@` before the authority ends (`/`, `?`, `#`, whitespace). `"<>` and
+// the backtick end it too: none can stand unencoded in a URL, and without that compact JSON (`"http://localhost:1","m":"a@b"`)
+// is eaten as userinfo. Linear: the run holds no `/`, so the runs tried from different `//` do not overlap.
+const USERINFO = /(\/\/)[^\s/?#"<>`]+@/g;
+// `name=value` behind `?`, `&` or `#`. A value ends before a `?` that starts another `name=` (`?next=/a?token=…`, a doubled query),
+// else a `?` belongs to it. Linear: no run holds `&` or `#`, and the look behind a `?` ends at the next `?`.
+const QUERY_PAIR = /([?&#])([^?&#=\s]+)=((?:[^?&#\s"<>`]|\?(?![^?&#=\s]*=))+)/g;
+const SECRET_QUERY_NAME = /key|token|secret|pass|pwd|sig|cred|jwt|bearer|sess(ion)?[_-]?id/i;
+
+const secretQueryName = (name: string): boolean => SECRET_QUERY_NAME.test(name) || AUTH.test(name.toLowerCase());
+
+export interface UrlCredentialOptions {
+  /** `replace` (default): `[redacted]` stands where the userinfo or a secret value was. `strip`: the userinfo goes together with
+   *  its `@`, a secret parameter keeps its name with an empty value. */
+  mode?: "replace" | "strip";
+}
+
+/**
+ * A text without the credentials in the addresses it names: userinfo (`user:password@`, also a token alone, `token@host`) and
+ * the values of query and fragment parameters with a secret-looking name (`api_key`, `token`, `sig`, `X-Amz-Credential`, `auth`
+ * but not `author`). Everything else stays byte for byte; idempotent.
+ *
+ * **Limits:** it reads an address behind `//` only (`user:pw@host` without a scheme stays, and so does one whose slashes are
+ * JSON-escaped, `\\/\\/`). A password with an unencoded `/`,
+ * `?`, `#`, whitespace, `"`, `<`, `>` or backtick is not read; for an address of its own use {@link publicUrl}. A secret in the
+ * PATH, under a harmless parameter name, in a parameter separated by `;` or with an encoded name stays. Keys and tokens of
+ * known shapes are the business of {@link redactText}: apply both, `redactText` first.
+ */
+export function redactUrlCredentials(text: string, opts: UrlCredentialOptions = {}): string {
+  const strip = opts.mode === "strip";
+  return text
+    .replace(USERINFO, strip ? "$1" : "$1[redacted]@")
+    .replace(QUERY_PAIR, (hit, lead: string, name: string) => (secretQueryName(name) ? `${lead}${name}=${strip ? "" : "[redacted]"}` : hit));
+}
+
+/** What {@link publicUrl} shows in place of an address it cannot take apart for certain. */
+export const HIDDEN_ADDRESS = "(address not shown)";
+/** A path piece longer than this can be the key of a gateway; base paths of providers are short words. */
+const PATH_PART_MAX = 24;
+// A `\` or `%` in the authority is read differently by different parsers: hidden. Inside `[…]` a `%` is an IPv6 zone.
+const HOST_AND_PORT = /^(\[[0-9a-fA-F:.%]*\]|[^:@[\]\s\\%]*)(:\d*)?$/;
+
+export interface PublicUrl {
+  url: string;
+  /** Something was left out: credentials, query, fragment, a long or key-shaped path piece, or the whole address. */
+  trimmed: boolean;
+}
+
+function splitScheme(raw: string): [scheme: string, rest: string] {
+  const m = /^((?:[a-z][a-z0-9+.-]*:)?\/\/)([\s\S]*)$/i.exec(raw.trim());
+  return m ? [m[1] ?? "", m[2] ?? ""] : ["", raw.trim()];
+}
+
+/**
+ * ONE address as it may be shown: scheme, host, port and short path pieces. Userinfo, query and fragment always go; a path
+ * piece longer than 24 characters or shaped like a key becomes `…`. In doubt nothing shows ({@link HIDDEN_ADDRESS} behind the
+ * scheme): an `@` behind the first `/`, `?`, `#` or `\\` can be a password with special characters, and so can a host that is none.
+ *
+ * **Limits:** a short secret in the path without a known shape shows. `user:12345` with no `@` cannot be told from host and port.
+ */
+export function publicUrl(raw: string): PublicUrl {
+  const [scheme, rest] = splitScheme(raw);
+  // A `\\` ends the authority for a browser (WHATWG), so it ends it here too; what stands behind one is never shown.
+  const end = rest.search(/[/?#\\]/);
+  let authority = end < 0 ? rest : rest.slice(0, end);
+  const tail = end < 0 ? "" : rest.slice(end);
+  const hidden: PublicUrl = { url: `${scheme}${HIDDEN_ADDRESS}`, trimmed: true };
+  if (tail.includes("@") || tail.includes("\\")) return hidden;
+  let trimmed = false;
+  const at = authority.lastIndexOf("@");
+  if (at >= 0) {
+    authority = authority.slice(at + 1);
+    trimmed = true;
+  }
+  if (!HOST_AND_PORT.test(authority) || redactText(authority).count > 0) return hidden;
+  const cut = tail.search(/[?#]/);
+  if (cut >= 0) trimmed = true;
+  const path = (cut < 0 ? tail : tail.slice(0, cut))
+    .split("/")
+    .map((part) => {
+      if (part.length <= PATH_PART_MAX && redactText(part).count === 0) return part;
+      trimmed = true;
+      return "…";
+    })
+    .join("/");
+  return { url: `${scheme}${authority}${path}`, trimmed };
+}
+
+/** A label that looks like an address (a label left empty often falls back to the raw address) goes the way of
+ *  {@link publicUrl}; every other label stays. */
+export function publicLabel(label: string): string {
+  return label.includes("://") || label.startsWith("//") || /:[^\s:]*@/.test(label) ? publicUrl(label).url : label;
+}
+
+function decoded(text: string): string {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
+}
+
+/**
+ * The strings in an address that are credentials, to hand to {@link redactKeys} so that an echo of them (a model name, an error
+ * of a server) is masked: userinfo, password, the user when the password is empty or `x-oauth-basic` (there the user IS the
+ * token), every query value, fragment values with a name; each also percent-decoded when that differs. No duplicates, no empty
+ * ones. `redactKeys` passes over entries shorter than 8 characters.
+ */
+export function urlSecrets(url: string): string[] {
+  const [, rest] = splitScheme(url);
+  const authority = rest.split(/[/?#]/)[0] ?? "";
+  let at = authority.lastIndexOf("@");
+  // A password with an unencoded `/`, `?` or `#` ends the authority early; what stands there then is no host and port.
+  if (at < 0 && !HOST_AND_PORT.test(authority)) at = rest.lastIndexOf("@");
+  const userinfo = at < 0 ? "" : rest.slice(0, at);
+  const colon = userinfo.indexOf(":");
+  const password = colon < 0 ? "" : userinfo.slice(colon + 1);
+  const user = colon >= 0 && (password === "" || password === "x-oauth-basic") ? userinfo.slice(0, colon) : "";
+  const hash = rest.indexOf("#");
+  const query = (hash < 0 ? rest : rest.slice(0, hash)).split("?").slice(1).join("?");
+  const fragment = hash < 0 ? "" : rest.slice(hash + 1);
+  const value = (pair: string): string => pair.slice(pair.indexOf("=") + 1);
+  const found = [userinfo, password, user, ...query.split("&").map(value), ...fragment.split("&").filter((p) => p.includes("=")).map(value)];
+  return [...new Set(found.flatMap((s) => [s, decoded(s)]))].filter((s) => s !== "");
+}
+
 // ---- PII with stable numbering ------------------------------------------------------------
 
 export type PiiLabel = "EMAIL" | "IBAN" | "PHONE" | "URLCRED" | "CUSTOM";
 
-// The patterns of llm-lab/src/core/redact_pii.ts, in meaning unchanged except IBAN (a differential test pins that). The EMAIL pattern
+// The patterns of llm-lab/src/core/redact_pii.ts, in meaning unchanged except IBAN and URLCRED (a differential test pins that). URLCRED (Welle 47) reads
+// every userinfo, a token alone too (`//token@host`); llm-lab's read `user:password@` only. The EMAIL pattern
 // has a lead more (the character in front, group 1, kept; the hit is group 2): without it every start inside a long
 // run of local-part characters scans to the end of the run, quadratic; the leftmost start of a run is the only one that
 // can succeed, so the matches are the same. It was a lookbehind up to 0.58.0, see `LEAD_RULES`.
@@ -344,7 +485,7 @@ export const PII_PATTERNS: readonly (readonly [Exclude<PiiLabel, "CUSTOM">, RegE
   ["EMAIL", /(^|[^A-Za-z0-9._%+-])([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})/g],
   ["IBAN", /(^|[^A-Z0-9])([A-Z]{2}\d{2}(?:[ ]?[A-Za-z0-9]{4}){2,7}(?:[ ]?[A-Za-z0-9]{1,4})?\b)/g],
   ["PHONE", /(?:\+\d{1,3}[ /-]?)?(?:\(?\d{2,5}\)?[ /-]?)\d{3,}(?:[ -]?\d{2,})+/g],
-  ["URLCRED", /\/\/[^\s:/@]+:[^\s:/@]+@/g],
+  ["URLCRED", /\/\/[^\s/?#"<>`]+@/g],
 ];
 
 export interface PiiRedactorOptions {
