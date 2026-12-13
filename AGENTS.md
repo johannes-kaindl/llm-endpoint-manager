@@ -22,7 +22,7 @@ Stand und Verlauf: `CHANGELOG.md`. Befehle am Obsidian-CLI gebaut und bewiesen (
 
 ```
 src/main.ts               Plugin-Einstieg (Klasse extends Plugin, ruft mountLlmEndpointManager; `api` und `controller` am Objekt)
-styles.css                ENDPOINT_LIST_CSS + LLM_ENDPOINT_MANAGER_CSS (Store-Artefakt, Deckung prüft tests/main.test.ts; SETTING_BODY_HOST_CSS fehlt mit Grund, dort benannt)
+styles.css                ENDPOINT_LIST_CSS + LLM_ENDPOINT_MANAGER_CSS (Store-Artefakt, Deckung prüft tests/main.test.ts + SETTING_BODY_HOST_CSS)
 src/vendor/kit-app/llm-endpoint-manager/  die App (core/, obsidian/, strings.ts, css.ts, index.ts)
 src/vendor/kit/           vendorte pure Kit-Module (verbatim, Header via sync-kit.sh)
 src/vendor/kit-obsidian/  vendorte obsidian-gekoppelte Kit-Module (verbatim)
