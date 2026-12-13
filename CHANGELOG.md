@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.15.1] — 2026-12-13
+
 ### Fixed
 
 - Changes made to data.json from outside (sync, other tools) are now picked up instead of being overwritten by the next save.
