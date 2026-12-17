@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.152.0, src/obsidian/cli-actions.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.159.1, src/obsidian/cli-actions.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** cli-actions — binds a plugin's actions to the Obsidian CLI (`Plugin.registerCliHandler`, Obsidian 1.12.2) under the contract of code-kit
  *  `pure/cli-contract`. A plugin describes its actions and hands them over once in `onload`; this module registers `<plugin-id>:status` and one
  *  command per action, checks what the CLI handed to the handler, resolves `path=`, `file=` and `folder=`, catches whatever the action throws
@@ -104,6 +104,8 @@ export interface CliCall {
   /** The action's own switches, each `true` or `false`. */
   flags: Readonly<Record<string, boolean>>;
   format: CliFormat;
+  /** `true` when the caller gave `dry-run`. A preview that has an effect in the app (a notice, a waiting state) skips it then. */
+  dryRun?: boolean;
 }
 
 export type CliRun = (call: CliCall) => CliOutcome | Promise<CliOutcome>;
@@ -456,7 +458,7 @@ export function registerCliActions(plugin: Plugin, actions: readonly CliAction[]
       bind(action, async (check, command, previewOnly) => {
         const target = resolveCliTarget(plugin.app, check.scope, action.writes);
         refuseWholeVault(action, target);
-        const call: CliCall = { app: plugin.app, command, target, values: check.values, flags: check.flags, format: check.format };
+        const call: CliCall = { app: plugin.app, command, target, values: check.values, flags: check.flags, format: check.format, dryRun: check.dryRun };
         if (!action.writes) return action.run(call);
         const named = (outcome: CliOutcome): CliOutcome => {
           const stray = unnamedPath(action, target, check.values, outcome);

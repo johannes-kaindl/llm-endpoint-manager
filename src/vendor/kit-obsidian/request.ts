@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.152.0, src/obsidian/request.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.159.1, src/obsidian/request.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /**
  * `requestWithTimeout` (Welle 39, kw39b, Teil B): Obsidians `requestUrl` mit Frist und Fehler als Wert. Eine Anfrage liefert immer ein Ergebnis, nie einen Wurf:
  * `{ ok: true, status, headers, text, arrayBuffer, json() }` für 2xx, sonst `{ ok: false, kind, status, message, headers, text }` mit `kind`
@@ -45,6 +45,7 @@
  * Ungemessen: Mobil (iOS, Android).
  */
 import { requestUrl, type RequestUrlParam, type RequestUrlResponse } from "obsidian";
+import { createSafeRedirectRequest, hasCredentials } from "./safe-redirect-request";
 import { withTimeout, type TimeoutTimers } from "../kit/timeout";
 import { errorMessage } from "../kit/error-message";
 import { isSecretName, redactKeys, redactText } from "../kit/redact";
@@ -91,6 +92,8 @@ export interface RequestWithTimeoutOptions {
   timers?: TimeoutTimers;
   /** Ersetzt `requestUrl` (Test-Port). */
   request?: (params: RequestUrlParam) => Promise<RequestUrlResponse>;
+  /** Die Anfrage trägt Zugangsdaten unter einem Namen, den `isSecretName` nicht kennt: sie geht über den sicheren Weg (`createSafeRedirectRequest`, Weiterleitung auf fremden Ursprung ohne Zugangs-Kopfzeilen). Eine Kopfzeile mit bekanntem Geheimnis-Namen oder Benutzer und Passwort in der Adresse genügt ohne die Option. Ohne Node (mobil) bleibt `requestUrl`. */
+  credentials?: boolean;
 }
 
 /** Die Geheimnisse, die eine Fehlermeldung zu dieser Anfrage nicht enthalten darf: Werte von Kopfzeilen mit Geheimnis-Namen (und der Token nach einem Schema wie `Bearer`),
@@ -144,9 +147,14 @@ function withNoCache(params: RequestUrlParam): RequestUrlParam {
   return { ...params, headers: { ...headers, "Cache-Control": "no-cache" } };
 }
 
+let safeDefaultFn: ReturnType<typeof createSafeRedirectRequest> | null = null;
+let safeAlwaysFn: ReturnType<typeof createSafeRedirectRequest> | null = null;
+const safeDefault = (): ReturnType<typeof createSafeRedirectRequest> => (safeDefaultFn ??= createSafeRedirectRequest());
+const safeAlways = (): ReturnType<typeof createSafeRedirectRequest> => (safeAlwaysFn ??= createSafeRedirectRequest({ always: true }));
+
 /** Eine Anfrage über `requestUrl` mit Frist; liefert immer einen Wert (siehe Kopf). */
 export async function requestWithTimeout(params: RequestUrlParam, opts: RequestWithTimeoutOptions): Promise<RequestResult> {
-  const send = opts.request ?? requestUrl;
+  const send = opts.request ?? (opts.credentials === true ? safeAlways() : hasCredentials(params) ? safeDefault() : requestUrl);
   const p: RequestUrlParam = { ...(opts.noCache === true ? withNoCache(params) : params), throw: false };
   let work: Promise<RequestResult>;
   try {

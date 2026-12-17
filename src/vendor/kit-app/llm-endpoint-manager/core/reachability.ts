@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.152.0, src/apps/llm-endpoint-manager/core/reachability.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.159.1, src/apps/llm-endpoint-manager/core/reachability.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { normalizeEndpoint } from "../../../kit/endpoint";
 import type { EndpointConfig } from "../../../kit/endpoint_config";
 import type { Capability, EndpointTransport, ManagedEndpoint } from "./model";
@@ -39,6 +39,7 @@ export function materialize(ep: ManagedEndpoint, token: (secretId: string) => st
   if (!ep.enabled) return { error: "disabled", message: "the endpoint is switched off" };
   const config: EndpointConfig = { url: ep.url };
   if (ep.model) config.model = ep.model;
+  if (ep.allowInsecureHttp === true) config.allowInsecureHttp = true;
   if (ep.secretId) {
     const t = token(ep.secretId);
     if (!t) return { error: "secret-missing", message: "the endpoint expects a token that is not in the keychain of this device" };

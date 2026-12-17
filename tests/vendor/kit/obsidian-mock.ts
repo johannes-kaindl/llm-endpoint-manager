@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.152.0, src/testing/obsidian-mock.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.159.1, src/testing/obsidian-mock.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Self-contained Obsidian test double for obsidian-kit.
 // - Zero external imports (NOT from "obsidian", NOT from "vitest").
 // - Consumed via vitest `resolve.alias` as a drop-in for `import ... from "obsidian"`,
@@ -360,8 +360,7 @@ export class ButtonComponent {
   setCta(): this { this.ctaSet = true; return this; }
   /** @deprecated ab Obsidian 1.13 — Pendant zur echten API, damit Konsumenten den Feature-Check testen können. */
   setWarning(): this { this.warningSet = true; return this; }
-  /** Erst ab Obsidian 1.13 vorhanden. Tests des <1.13-Fallbacks löschen die Methode am
-   *  Prototyp (`delete ButtonComponent.prototype.setDestructive`) — s. tests/confirm.test.ts. */
+  /** Seit Obsidian 1.13. */
   setDestructive(): this { this.destructiveSet = true; return this; }
   setTooltip(t: string): this { this.tooltip = String(t ?? ""); return this; }
   /** Aufgezeichnet (0.110.0): die Systemprompt-Zeile sperrt „Mitgelieferten Prompt bearbeiten“ bei eigenem Text. */
@@ -1107,6 +1106,8 @@ export function makeFakeApp(): any {
       getFolderByPath: fn((path: string) => { const f = vault.getAbstractFileByPath(path); return f instanceof TFolder ? f : null; }),
     }),
     workspace: Object.assign(workspace, {
+      /** Liest die angemeldeten Editor-Erweiterungen neu; die Mock-App hat keinen Editor. */
+      updateOptions: fn(),
       getActiveFile: fn().mockReturnValue(null),
       getActiveViewOfType: fn().mockReturnValue(null),
       getLeavesOfType: fn().mockReturnValue([]),

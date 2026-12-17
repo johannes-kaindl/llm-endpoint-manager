@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.152.0, src/apps/llm-endpoint-manager/obsidian/settings-tab.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.159.1, src/apps/llm-endpoint-manager/obsidian/settings-tab.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Einstellungen, deklarativ: `getSettingDefinitions()` gibt die Seite der Kit-Übersicht (`settings-overview`) zurück, Hilfe-Zeile zuerst (UI-STANDARD § 8), die Überschriften sind die festen Bereichsnamen des Kits.
 // Zuordnung: Endpunkte, Modelle und API-Tokens → Verbindung (alles, was den Zugang zu den Servern ausmacht); „Plugins, die diese Endpunkte nutzen“ (Protokoll der letzten Aufrufer, rein lesend) → Erweitert (Diagnose).
 // Vier Zeilen liegen unter der Schwelle von 20: eine Seite mit zwei Abschnitten, keine Unterseiten. Alle Zeilen sind `render`-Hatches; jede Änderung ihres Zustands zeichnet über `refreshUi()` (`refreshSettingsTab`) neu.
@@ -12,7 +12,7 @@ import { installSettingsOverviewRefresh, settingsOverviewDefinitions, type Setti
 import { buildEndpointList, type EndpointListStrings, type EndpointSecretHook } from "../../../kit-obsidian/endpoint-list";
 import { createModelListCache, type ModelListCache } from "../../../kit/model-list-cache";
 import { endpointStatusText, endpointWarningText } from "../../../kit-obsidian/endpoint-status-text";
-import { authHeaders, type EndpointRole } from "../../../kit/endpoint_config";
+import { authHeaders, EndpointInsecureError, needsInsecureHttpOptIn, type EndpointRole } from "../../../kit/endpoint_config";
 import { normalizeEndpoint } from "../../../kit/endpoint";
 import { BACKEND_IDS, BACKENDS, FAMILIES, FAMILY_IDS, MODEL_FAMILIES, type BackendId, type FamilyId } from "../../../kit/sampling-profiles";
 import { probeBaseUrl, probeEndpoint, type ModelKind } from "../../../kit/capabilities";
@@ -21,6 +21,7 @@ import { CAPABILITIES, PROVIDERS, DEFAULT_SHORTCUT_NAME, DEFAULT_SHORTCUT_TIMEOU
 import { modelRows, setModelMeta, type ModelRow } from "../core/model-rows";
 import { PRESETS, capabilitiesForProvider } from "../core/provider";
 import { firstActiveUrl, materialize } from "../core/reachability";
+import { dropStaleInsecureOptIn } from "../core/list-ops";
 import { capabilityFetch, loadModelContext, loadModelKind } from "./http";
 import type { ModelContext } from "../../../kit/model-context";
 
@@ -165,7 +166,7 @@ export class LlmEndpointManagerSettingTab extends PluginSettingTab {
     for (const old of this.ctl.settings.endpoints) {
       if (old.id && !kept.has(old.id)) this.ctl.forgetEndpoint(old);
     }
-    this.ctl.settings.endpoints = this.complete(eps);
+    this.ctl.settings.endpoints = dropStaleInsecureOptIn(this.ctl.settings.endpoints, this.complete(eps));
   }
 
   /** Eigene Speicherung dieses Tabs: `saveSettings` meldet „changed“ synchron, der Tab soll darauf nicht
@@ -277,6 +278,15 @@ export class LlmEndpointManagerSettingTab extends PluginSettingTab {
       tg.toggleEl.setAttribute("aria-label", t("row.enabled"));
       tg.onChange((on) => { void save((e) => { e.enabled = on; }); });
     });
+    // Nur wo ein Schlüssel gesendet würde und die Adresse ungesichert zu einem fremden Rechner geht (http, nicht diese Maschine).
+    if (cfg.secretId && cfg.provider !== "apple-shortcuts" && needsInsecureHttpOptIn(cfg.url)) {
+      new Setting(host).setName(t("row.insecure")).setDesc(t("row.insecureDesc")).addToggle((tg) => {
+        tg.setValue(cfg.allowInsecureHttp === true);
+        tg.toggleEl.setAttribute("aria-label", t("row.insecure"));
+        tg.onChange((on) => { void save((e) => { if (on) e.allowInsecureHttp = true; else delete e.allowInsecureHttp; }); });
+      });
+      if (cfg.allowInsecureHttp !== true) host.createDiv({ cls: "lem-row-warn", text: t("row.insecureBlocked") });
+    }
     if (cfg.provider === "apple-shortcuts") this.renderAppleShortcut(host, cfg, save);
     if (cfg.provider === "anthropic") host.createDiv({ cls: "lem-row-note", text: t("ep.anthropicDesc") });
     const warn = host.createDiv({ cls: "lem-row-warn" });
@@ -463,7 +473,12 @@ export class LlmEndpointManagerSettingTab extends PluginSettingTab {
   /** `capabilityFetch` fragt nur `/api/config`, `/api/show`, `/api/v1/models`, `/api/v0/models`
    *  — reine GET/HEAD-artige Lesevorgänge, kein JIT-Load eines Modells (Auftragsregel 12). */
   private async detectBackend(cfg: ManagedEndpoint): Promise<void> {
-    const auth = authHeaders(this.ctl.withToken(cfg).apiKey);
+    let auth: Record<string, string>;
+    try { auth = authHeaders(this.ctl.withToken(cfg).apiKey, { url: cfg.url, allowInsecureHttp: cfg.allowInsecureHttp }); } catch (e) {
+      if (!(e instanceof EndpointInsecureError)) throw e;
+      new Notice(t("backend.unknown"));
+      return;
+    }
     const r = await probeEndpoint((req) => capabilityFetch({ ...req, headers: { ...auth, ...req.headers } }), probeBaseUrl(cfg.url), cfg.model ?? "");
     if (r.backend === "unknown") { new Notice(t("backend.unknown")); return; }
     new Notice(t("backend.detected", BACKENDS[r.backend].label));

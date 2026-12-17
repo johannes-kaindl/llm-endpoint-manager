@@ -1,4 +1,4 @@
-// vendored from code-kit@0.124.0, src/ts/pure/num.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.129.1, src/ts/pure/num.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Parsed einen Integer aus String oder Zahl und clamped ihn nach [min, max].
  *  Nicht-finite/ungültige Eingaben → `fallback`. Floats werden via Math.trunc zu Int (kein Round).
  *  Konsolidiert 5 divergente Inlinings (parseInt/Number/parseFloat) auf EINE Semantik;
@@ -53,4 +53,35 @@ export function parseNumeric(raw: unknown, opts: { prefix?: boolean } = {}): num
   if (opts.prefix !== true) return null;
   const lead = Number.parseFloat(raw);
   return Number.isFinite(lead) ? lead : null;
+}
+
+/** The number a number control of a settings tab reports, or `null` for "keep what is stored": empty, not a finite number, a fraction under `integer`, or
+ *  outside `min`/`max` (both inside). Nothing is clamped, as in Obsidian's own number field — while a user types `25` into a field with `min: 10`, the `2` must
+ *  not become `10`. A caller that wants to clamp calls its own `Math.max`/`Math.min` or {@link clampInt}. Read as `Number` reads it (`.5`, `1e3`; no decimal
+ *  comma, no unit); for loose values with a comma see {@link parseNumeric}. No `step`.
+ *  Origin (Welle 47): obsidian-kit `obsidian/settings_walker.ts` `parseNumberInput` (same answers, `null` for `undefined`) and nine app settings tabs.
+ *  @example parseNumberControl("7", { min: 1, max: 10 }) // → 7
+ *  @example parseNumberControl("11", { min: 1, max: 10 }) // → null */
+export function parseNumberControl(value: string, options: { min?: number; max?: number; integer?: boolean } = {}): number | null {
+  if (value.trim() === "") return null;
+  const n = Number(value);
+  if (!Number.isFinite(n)) return null;
+  if (options.integer === true && !Number.isInteger(n)) return null;
+  if (options.min !== undefined && n < options.min) return null;
+  if (options.max !== undefined && n > options.max) return null;
+  return n;
+}
+
+/** `value` held inside `[min, max]`; `min` wins over a `max` below it (`clamp(i, 0, list.length - 1)` on an empty list is 0). Without `fallback`, `NaN` stays
+ *  `NaN` and `±Infinity` goes to a bound; with it, anything not finite takes the fallback, which is clamped too. Nothing is rounded (see {@link clampInt}).
+ *  Origin (Welle 47): inline `Math.max(min, Math.min(max, n))` in a dozen app files; the fallback is local-image-generator `core/params.ts` `clampFloat`. */
+export function clamp(value: number, min: number, max: number, fallback?: number): number {
+  const n = fallback !== undefined && !Number.isFinite(value) ? fallback : value;
+  return Math.max(min, Math.min(max, n));
+}
+
+/** `Math.round(n * 100) / 100`: two decimals for display and storage. Binary fractions round as `Math.round` sees them (`1.005` → 1), not for money.
+ *  Origin (Welle 47): health-vitals `core/workout-summary.ts`, 3d-codeblocks `core/view-spec.ts`. */
+export function round2(n: number): number {
+  return Math.round(n * 100) / 100;
 }

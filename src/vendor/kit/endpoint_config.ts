@@ -1,4 +1,4 @@
-// vendored from code-kit@0.124.0, src/ts/pure/endpoint_config.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.129.1, src/ts/pure/endpoint_config.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Obsidian-freie Wahrheit für Endpunkt-Einträge: Struktur, Auth-Header, Modellwahl,
  *  Migration alter String-Listen und Listen-Bearbeitung.
  *
@@ -7,6 +7,7 @@
  *  (liefert deutschen Text — jeder Consumer rendert die Rolle in seiner Sprache). */
 
 import { normalizeEndpoint } from "./endpoint";
+import { isHttpsOrLoopbackUrl, mayCarryCredentials } from "./loopback";
 import { secretIdFor } from "./secrets";
 
 export interface EndpointConfig {
@@ -23,6 +24,10 @@ export interface EndpointConfig {
   /** The model of this row (`rowModel`). Empty/missing = no model chosen; there is no global
    *  fallback (removed in 0.16.0, formerly `effectiveModel`). */
   model?: string;
+  /** The user's opt-in for THIS endpoint: the key may travel unencrypted (`http:`) to an address beyond this machine (a server in the
+   *  home network). Only the literal `true` counts (`authHeaders`, `mayCarryCredentials`); absent or anything else = no. Owned by the
+   *  LLM Endpoint Manager, consumers get it with the endpoint through its plugin API v1. Decision of the workspace owner, 2026-12-15. */
+  allowInsecureHttp?: boolean;
 }
 
 /** The model of a row, trimmed; `""` = nothing chosen yet. The ONLY source for the model of an
@@ -65,11 +70,61 @@ export function fillMissingRowModels(eps: readonly EndpointConfig[], legacyModel
   return eps.map((e) => (legacy && !rowModel(e) ? { ...e, model: legacy } : { ...e }));
 }
 
+/** The key would travel unencrypted beyond this machine and the endpoint has no opt-in: no request was built.
+ *  The message carries neither key nor address. */
+export class EndpointInsecureError extends Error {
+  constructor() {
+    super("Refusing to send the endpoint key unencrypted");
+    this.name = "EndpointInsecureError";
+  }
+}
+
+/** The address a key may be sent to: the URL of the request and the endpoint's opt-in (`EndpointConfig.allowInsecureHttp`). */
+export interface KeyTarget { url: string; allowInsecureHttp?: boolean }
+
+/** Throws {@link EndpointInsecureError} unless the key may travel to `target` (`https:`, this machine, or the literal opt-in `true`). */
+function assertMayCarry(target: KeyTarget): void {
+  if (!mayCarryCredentials(target.url, target.allowInsecureHttp)) throw new EndpointInsecureError();
+}
+
 /** Auth-Header für einen Endpunkt — die EINZIGE Stelle, an der ein Bearer aus einem
- *  Endpunkt-/Anbieter-Schlüssel gebaut wird. */
-export function authHeaders(apiKey?: string): Record<string, string> {
+ *  Endpunkt-/Anbieter-Schlüssel gebaut wird.
+ *
+ *  `target` is required (the URL the request goes to, and the endpoint's opt-in): a key goes out only over `https:`, to this machine, or with
+ *  `allowInsecureHttp === true` (`mayCarryCredentials`); otherwise it throws {@link EndpointInsecureError}. No key = no header and no check,
+ *  whatever the address. A caller that really holds no address uses {@link authHeadersWithoutTarget}, by name.
+ *
+ *  **Limit (measured by the review, Welle 48): this checks the address the request is BUILT for, not where it ends up.** A transport that follows
+ *  redirects (Obsidian's `requestUrl`: `https` to `http` in the LAN, loopback `http` to LAN `http`; 301/302/307/308) sends the header on in clear.
+ *  That belongs to the transport (task "Token-Kopf bei Weiterleitung" in the obsidian-kit cockpit), not to this function. */
+export function authHeaders(apiKey: string | undefined, target: KeyTarget): Record<string, string> {
+  const k = apiKey?.trim();
+  if (!k) return {};
+  assertMayCarry(target);
+  return { Authorization: `Bearer ${k}` };
+}
+
+/** The `x-api-key` header the Claude API wants instead of a Bearer, with the same check as {@link authHeaders} (a custom base URL over
+ *  `http:` is as exposed as any other endpoint). No key = no header. */
+export function anthropicAuthHeaders(apiKey: string | undefined, target: KeyTarget): Record<string, string> {
+  const k = apiKey?.trim();
+  if (!k) return {};
+  assertMayCarry(target);
+  return { "x-api-key": k };
+}
+
+/** {@link authHeaders} for a caller that holds NO address (a header template built before the URL is known): the Bearer without any check.
+ *  The name is the warning: whoever calls it owns the question where the key goes. Prefer {@link authHeaders}. */
+export function authHeadersWithoutTarget(apiKey: string | undefined): Record<string, string> {
   const k = apiKey?.trim();
   return k ? { Authorization: `Bearer ${k}` } : {};
+}
+
+/** Does this address need the user's opt-in before a key may go there? `true` for an `http:` URL beyond this machine (and for anything
+ *  that is neither `https:` nor loopback `http:`), `false` for `https:` and loopback. For the settings row: show the switch (and its
+ *  warning) only where it matters. A string that does not parse needs it (nothing proves it is safe). */
+export function needsInsecureHttpOptIn(url: string): boolean {
+  return !isHttpsOrLoopbackUrl(url);
 }
 
 /** Verlässlicher Indikator für "geht an einen Drittanbieter": der Schlüssel, NICHT die URL —
@@ -108,6 +163,8 @@ function toConfig(entry: unknown): EndpointConfig | null | "invalid" {
     ...(model ? { model } : {}),
     ...(e.id ? { id: e.id as string } : {}),
     ...(e.secretId ? { secretId: e.secretId as string } : {}),
+    // Only the literal `true` is an opt-in; a "false" or a string read from data.json is dropped, not kept.
+    ...(e.allowInsecureHttp === true ? { allowInsecureHttp: true } : {}),
   };
 }
 

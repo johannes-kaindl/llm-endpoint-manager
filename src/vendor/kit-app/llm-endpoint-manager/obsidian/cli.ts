@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.152.0, src/apps/llm-endpoint-manager/obsidian/cli.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.159.1, src/apps/llm-endpoint-manager/obsidian/cli.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Die Befehle des Plugins am Obsidian-CLI (Vertrag: code-kit `cli-contract`, Anmeldung: obsidian-kit `cli-actions`). Jede Aktion übersetzt nur: Liste und
  *  Modelle kommen aus der Plugin-API v1, die Prüfung aus demselben Client wie die Zeile im Einstellungs-Tab, Kontextlänge und Modelltyp aus denselben
  *  Lesefunktionen wie deren Hinweise, die Reihenfolge aus derselben Funktion wie
@@ -8,13 +8,14 @@ import type { Plugin } from "obsidian";
 import { registerCliActions, type CliAction, type CliCall, type CliRegistration } from "../../../kit-obsidian/cli-actions";
 import { realClock } from "../../../kit-obsidian/clock";
 import { endpointStatusText } from "../../../kit-obsidian/endpoint-status-text";
-import { CliActionError, cliNumberParam, cliStateText, type CliOutcome, type CliParamSpec } from "../../../kit/cli-contract";
+import { CliActionError, cliChoiceListParam, cliChoiceParam, cliCount, cliLimit, cliSealed, cliShown, cliStateText, cliTextParam, cliWithDeadline, type CliOutcome, type CliParamSpec } from "../../../kit/cli-contract";
 import { normalizeEndpoint } from "../../../kit/endpoint";
 import type { EndpointStatus } from "../../../kit/endpoint_diagnostics";
-import { withTimeout } from "../../../kit/timeout";
+import { publicLabel, publicUrl, urlSecrets } from "../../../kit/redact";
 import type { ApiError, ModelListStatus } from "../core/api-types";
-import { CLI_TRANSPORTS, addressSecrets, cliSafe, endpointItem, isCapability, parseTransports, planMoveToFront, publicLabel, publicUrl } from "../core/cli-view";
-import { CAPABILITIES, secretIdOf, type Capability, type EndpointTransport, type ManagedEndpoint, type Provider } from "../core/model";
+import { CLI_TRANSPORTS, endpointItem, planMoveToFront } from "../core/cli-view";
+import { cliSafe } from "../../../kit/cli-safe";
+import { CAPABILITIES, secretIdOf, type ManagedEndpoint, type Provider } from "../core/model";
 import { embeddingVerdict, modelKindAskable, type EmbeddingVerdict } from "../core/embedding-check";
 import { firstActive } from "../core/reachability";
 import type { EndpointManagerController } from "./controller";
@@ -26,11 +27,10 @@ export const CLI_NETWORK_DEADLINE_MS = 60_000;
 const LIST_LIMIT = 50;
 const MODEL_LIMIT = 200;
 
-const limitParam = (what: string, fallback: number): CliParamSpec => ({ name: "limit", value: "<n>", description: `At most this many ${what} (default ${fallback}).` });
+const LIST_CAP = cliLimit("endpoints", { fallback: LIST_LIMIT });
+const MODEL_CAP = cliLimit("models", { fallback: MODEL_LIMIT });
 const idParam = (description: string, required: boolean): CliParamSpec => ({ name: "id", value: "<id>", description, required });
 
-const count = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
-const limitOf = (call: CliCall, fallback: number): number => cliNumberParam(call.values, "limit", { fallback, min: 1, whole: true });
 
 /** Jeder Wert, der in keiner Antwort stehen darf: die Tokens aller Zeilen, verwaiste Einträge und Zugangsdaten aus Adressen. */
 function knownSecrets(host: EndpointManagerController): string[] {
@@ -39,7 +39,7 @@ function knownSecrets(host: EndpointManagerController): string[] {
   for (const e of host.settings.endpoints) {
     if (e.secretId) ids.add(e.secretId);
     ids.add(secretIdOf(e.id));
-    out.push(...addressSecrets(e.url));
+    out.push(...urlSecrets(e.url));
   }
   for (const id of ids) {
     const value = host.secrets.get(id);
@@ -52,14 +52,18 @@ function knownSecrets(host: EndpointManagerController): string[] {
  *  durch `cliSafe`. */
 async function answer(host: EndpointManagerController, run: () => CliOutcome | Promise<CliOutcome>): Promise<CliOutcome> {
   try {
-    const out = await run();
-    return { ...out, ...cliSafe({ summary: out.summary, details: [...(out.details ?? [])], data: out.data ?? {} }, knownSecrets(host)) };
+    return await cliSealed(
+      async () => {
+        const out = await run();
+        return { ...out, ...cliSafe({ summary: out.summary, details: [...(out.details ?? [])], data: out.data ?? {} }, knownSecrets(host)) };
+      },
+      "the action failed inside the plugin; the message is not repeated here because it may hold an address or a key",
+    );
   } catch (e) {
-    if (e instanceof CliActionError) {
-      const secrets = knownSecrets(host);
-      throw new CliActionError(e.code, cliSafe(e.message, secrets), e.hint, e.extra.data === undefined ? e.extra : { ...e.extra, data: cliSafe(e.extra.data, secrets) });
-    }
-    throw new CliActionError("failed", "the action failed inside the plugin; the message is not repeated here because it may hold an address or a key");
+    // Nach `cliSealed` ist es immer ein eigener Satz; auch der kann ein Echo tragen (eine Bezeichnung, ein Modellname), also maskiert.
+    if (!(e instanceof CliActionError)) throw e;
+    const secrets = knownSecrets(host);
+    throw new CliActionError(e.code, cliSafe(e.message, secrets), e.hint, e.extra.data === undefined ? e.extra : { ...e.extra, data: cliSafe(e.extra.data, secrets) });
   }
 }
 
@@ -78,32 +82,19 @@ const secretMissing = (host: EndpointManagerController, e: ManagedEndpoint): boo
 const hasSecret = (host: EndpointManagerController, e: ManagedEndpoint): boolean => e.secretId !== undefined && host.secrets.has(e.secretId);
 const nameOf = (e: ManagedEndpoint): string => `${publicLabel(e.label)} [${e.id}]`;
 
-function capabilityOf(value: string | undefined): Capability | undefined {
-  if (value === undefined) return undefined;
-  if (isCapability(value)) return value;
-  throw new CliActionError("usage", `capability has to be one of ${CAPABILITIES.join(", ")}`);
-}
-
-function transportsOf(value: string | undefined): EndpointTransport[] {
-  if (value === undefined) return [...CLI_TRANSPORTS];
-  const parsed = parseTransports(value);
-  if (parsed) return parsed;
-  throw new CliActionError("usage", `transports is a comma-separated list of ${CLI_TRANSPORTS.join(", ")}`);
-}
-
 function list(host: EndpointManagerController, call: CliCall): CliOutcome {
-  const { id } = call.values;
-  if (id === "") throw new CliActionError("usage", 'parameter "id" is empty');
+  const id = cliTextParam(call.values, "id");
   if (id !== undefined && ["capability", "transports", "limit"].some((p) => call.values[p] !== undefined)) {
     throw new CliActionError("usage", "id= names one endpoint; it does not take capability=, transports= or limit=");
   }
-  const capability = capabilityOf(call.values.capability);
-  const transports = transportsOf(call.values.transports);
-  const limit = limitOf(call, LIST_LIMIT);
+  const capability = cliChoiceParam(call.values, "capability", CAPABILITIES);
+  const transports = cliChoiceListParam(call.values, "transports", CLI_TRANSPORTS) ?? [...CLI_TRANSPORTS];
+  const limit = LIST_CAP.read(call.values);
   const one = id === undefined ? null : host.api.get(id);
   if (id !== undefined && !one) throw notFound();
   const found = one ? [one] : host.api.list({ ...(capability ? { capability } : {}), transports });
-  const shown = found.slice(0, limit).map((e) => {
+  const cut = cliShown(found, limit);
+  const shown = cut.shown.map((e) => {
     const stored = endpointOf(host, e.id);
     const missing = secretMissing(host, stored);
     const token = e.hasSecret ? "token stored" : missing ? "token missing from the keychain" : "no token";
@@ -118,20 +109,20 @@ function list(host: EndpointManagerController, call: CliCall): CliOutcome {
     ? `Endpoint ${nameOf(endpointOf(host, one.id))}, position ${positionOf(host, one.id)} of ${host.settings.endpoints.length}.`
     : found.length === 0
       ? `No endpoint${filter} in the list.`
-      : `${count(found.length, "endpoint")}${filter}, in the order of priority.`;
+      : `${cliCount(found.length, "endpoint")}${filter}, in the order of priority.`;
   return {
     summary,
     effect: "none",
-    details: [...shown.map((s) => s.line), ...(found.length > shown.length ? [`${found.length - shown.length} more not shown (limit=${limit})`] : [])],
-    data: { total: found.length, truncated: found.length > shown.length, endpoints: shown.map((s) => s.item) },
+    details: [...shown.map((s) => s.line), ...cut.more],
+    data: { total: cut.total, truncated: cut.truncated, endpoints: shown.map((s) => s.item) },
   };
 }
 
-async function inTime<T>(work: Promise<T>): Promise<T> {
-  const r = await withTimeout(work, CLI_NETWORK_DEADLINE_MS, realClock);
-  if (!r.timedOut) return r.value;
-  throw new CliActionError("failed", `no answer within ${CLI_NETWORK_DEADLINE_MS / 1000} seconds`, "The request goes on in the background and its answer is dropped. Check the server and call again.");
-}
+const inTime = <T>(work: Promise<T>): Promise<T> => cliWithDeadline(() => work, {
+  what: "the server", timers: realClock, ms: CLI_NETWORK_DEADLINE_MS,
+  note: "the request goes on in the background and its answer is dropped",
+  hint: "Check the server and call again.",
+});
 
 function modelError(error: ApiError["error"]): CliActionError {
   if (error === "not-found") return notFound();
@@ -143,20 +134,20 @@ function modelError(error: ApiError["error"]): CliActionError {
 const CACHED = "The answer may come from the cache of this session; add force to ask the server again.";
 
 async function models(host: EndpointManagerController, call: CliCall): Promise<CliOutcome> {
-  const limit = limitOf(call, MODEL_LIMIT);
+  const limit = MODEL_CAP.read(call.values);
   const e = endpointOf(host, call.values.id ?? "");
   const r: ModelListStatus | ApiError = await inTime(host.api.modelList(e.id, { force: call.flags.force === true }));
   if ("error" in r) throw modelError(r.error);
   if (!r.reachable && r.models.length === 0) {
     throw new CliActionError("failed", `${nameOf(e)} did not answer, so there is no model list`, `llm-endpoint-manager:check id=${e.id} says why. ${CACHED}`, { data: { id: e.id, reachable: false } });
   }
-  const shown = r.models.slice(0, limit);
-  const total = r.models.length;
+  const cut = cliShown(r.models, limit);
+  const { shown, total } = cut;
   return {
-    summary: total === 0 ? `${nameOf(e)} answers but gives no model list.` : `${count(total, "model")} at ${nameOf(e)}.`,
+    summary: total === 0 ? `${nameOf(e)} answers but gives no model list.` : `${cliCount(total, "model")} at ${nameOf(e)}.`,
     effect: "none",
-    details: [...shown, ...(total > shown.length ? [`${total - shown.length} more not shown (limit=${limit})`] : [])],
-    data: { id: e.id, label: publicLabel(e.label), reachable: r.reachable, total, truncated: total > shown.length, models: shown },
+    details: [...shown, ...cut.more],
+    data: { id: e.id, label: publicLabel(e.label), reachable: r.reachable, total, truncated: cut.truncated, models: shown },
   };
 }
 
@@ -166,8 +157,7 @@ function statusMessage(provider: Provider, status: EndpointStatus): string {
 }
 
 async function check(host: EndpointManagerController, call: CliCall): Promise<CliOutcome> {
-  const { id } = call.values;
-  if (id === "") throw new CliActionError("usage", 'parameter "id" is empty');
+  const id = cliTextParam(call.values, "id");
   const rows = id === undefined ? [...host.settings.endpoints] : [endpointOf(host, id)];
   const results = await inTime(Promise.all(rows.map(async (e) => {
     const status = await host.clientOf(e).probe().catch((): EndpointStatus => ({ reachable: false, kind: "unknown", klartext: "" }));
@@ -195,7 +185,7 @@ async function check(host: EndpointManagerController, call: CliCall): Promise<Cl
     ? `${nameOf(only)} ${answered === 1 ? "answered" : "did not answer"}.`
     : rows.length === 0
       ? "The endpoint list is empty, no server was asked."
-      : `${answered} of ${count(rows.length, "endpoint")} answered.${pick}`;
+      : `${answered} of ${cliCount(rows.length, "endpoint")} answered.${pick}`;
   return {
     summary,
     effect: "none",
@@ -267,7 +257,7 @@ export function llmEndpointManagerCliActions(host: EndpointManagerController): C
         idParam("Only the endpoint with this id (not together with capability=, transports= or limit=).", false),
         { name: "capability", value: "<capability>", description: `Only endpoints with this capability: ${CAPABILITIES.join(", ")}.` },
         { name: "transports", value: "<list>", description: `Only these transports, comma-separated: ${CLI_TRANSPORTS.join(", ")} (default: all).` },
-        limitParam("endpoints", LIST_LIMIT),
+        LIST_CAP.param,
       ],
       run: (call) => answer(host, () => list(host, call)),
     },
@@ -278,7 +268,7 @@ export function llmEndpointManagerCliActions(host: EndpointManagerController): C
       params: [
         idParam("The endpoint, by its id.", true),
         { name: "force", description: "Drop the cached model list and reachability of this address and ask the server again." },
-        limitParam("models", MODEL_LIMIT),
+        MODEL_CAP.param,
       ],
       run: (call) => answer(host, () => models(host, call)),
     },

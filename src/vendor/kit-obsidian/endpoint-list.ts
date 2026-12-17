@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.152.0, src/obsidian/endpoint-list.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.159.1, src/obsidian/endpoint-list.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /* Geordneter Endpunkt-Fallback-Listen-Editor: eine Setting-Zeile je Endpunkt (URL ·
  * Schlüssel · Modell-Override · „zuerst verwenden" · entfernen) plus Adder-Zeile,
  * Status-Icon, Rollenzeile, Drittanbieter-Hinweis und Preset-Knöpfe.
@@ -123,6 +123,9 @@ export interface EndpointListOptions<T extends EndpointConfig = EndpointConfig> 
    *  Migration stehen und gelten weiter. Ohne beide Optionen gilt das bisherige Verhalten. */
   app?: App;
   pluginId?: string;
+  /** Nur mit `app` + `pluginId` und ohne eigenen `secret`-Hook: die übrigen Endpunkt-Listen desselben Plugins. Ihre
+   *  Schlüsselbund-Einträge gelten beim Migrieren, Setzen und Entfernen als belegt ({@link localEndpointSecrets}). */
+  other?(): readonly EndpointConfig[];
   /** Zusatz-Slot je echter Zeile (nicht am Adder): der Consumer zeichnet eigene Felder in
    *  `host` (ein `div.okit-ep-extra` unter der Rollenzeile). Für Einträge mit mehr Feldern als
    *  `EndpointConfig` — der Listen-Editor bleibt für URL/Schlüssel/Modell/Reihenfolge zuständig. */
@@ -170,10 +173,13 @@ export function buildEndpointList<T extends EndpointConfig = EndpointConfig>(opt
   // ebenfalls (`prepareLocalEndpoints`), damit auch migriert, wer den Tab nie öffnet.
   const secret: EndpointSecretHook<T> | undefined = opts.secret
     ?? (opts.app && opts.pluginId
-      ? localEndpointSecrets<T>({ app: opts.app, pluginId: opts.pluginId, getList: () => opts.get(), setList: (l) => { opts.set(l); } })
+      ? localEndpointSecrets<T>({
+        app: opts.app, pluginId: opts.pluginId, getList: () => opts.get(), setList: (l) => { opts.set(l); },
+        other: () => opts.other?.() ?? [],
+      })
       : undefined);
   if (!opts.secret && secret?.available && opts.app && opts.pluginId) {
-    const m = migrateLocalEndpoints(opts.app, opts.pluginId, opts.get());
+    const m = migrateLocalEndpoints(opts.app, opts.pluginId, opts.get(), { other: opts.other?.() ?? [] });
     if (m.changed) { opts.set(m.list); void opts.save().catch(() => { /* Schlüssel liegt im Schlüsselbund; nächster Save zieht nach */ }); }
   }
   // Vorgabe-Betrieb: Jede Mutation, die die Listen-FORM ändert (URL-Edit, Mülleimer, Preset), macht die

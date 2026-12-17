@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.152.0, src/apps/llm-endpoint-manager/strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.159.1, src/apps/llm-endpoint-manager/strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Texte des LLM Endpoint Managers (UI-STANDARD §10): EN kanonisch, DE vollständig. Schlüsselmengen prüft `tests/apps/llm-endpoint-manager/strings.test.ts`; registriert werden sie in `mountLlmEndpointManager`. */
 export const LLM_ENDPOINT_MANAGER_STRINGS_EN: Record<string, string> = {
   "plugin.name": "LLM Endpoint Manager",
@@ -35,6 +35,9 @@ export const LLM_ENDPOINT_MANAGER_STRINGS_EN: Record<string, string> = {
   "cap.vision": "vision",
   "cap.image": "image",
   "row.enabled": "Enabled",
+  "row.insecure": "Allow unencrypted in the home network",
+  "row.insecureDesc": "The key of this endpoint is sent over plain http to another device. Anyone on the network can read it. Turn this on only for a server in your own home network.",
+  "row.insecureBlocked": "The key is not sent: this address is plain http to another device. Use https or allow it above.",
   "row.noCapability": "Without a capability no plugin will find this endpoint.",
   "row.embeddingOnChat": "The model “{0}” is a chat model, not an embedding model. A plugin asking for embeddings would be handed this endpoint and fail. Switch off “embedding”, or put an embedding model into this row.",
   "row.embeddingUnverified": "Could not check whether “{0}” is an embedding model (the server did not answer or does not know it).",
@@ -139,6 +142,9 @@ export const LLM_ENDPOINT_MANAGER_STRINGS_DE: Record<string, string> = {
   "cap.vision": "Bilder verstehen",
   "cap.image": "Bilder erzeugen",
   "row.enabled": "Aktiv",
+  "row.insecure": "Unverschlüsselt im Heimnetz erlauben",
+  "row.insecureDesc": "Der Schlüssel dieses Endpunkts geht über ungesichertes http an ein anderes Gerät. Jeder im Netz kann ihn mitlesen. Nur für einen Server im eigenen Heimnetz einschalten.",
+  "row.insecureBlocked": "Der Schlüssel wird nicht gesendet: Die Adresse ist ungesichertes http zu einem anderen Gerät. Nutze https oder erlaube es oben.",
   "row.noCapability": "Ohne Fähigkeit findet kein Plugin diesen Endpunkt.",
   "row.embeddingOnChat": "Das Modell „{0}“ ist ein Chat-Modell, kein Embedding-Modell. Ein Plugin, das Embeddings will, bekäme diesen Endpunkt und scheiterte. Schalte „embedding“ aus, oder trage in dieser Zeile ein Embedding-Modell ein.",
   "row.embeddingUnverified": "Ob „{0}“ ein Embedding-Modell ist, ließ sich nicht prüfen (der Server antwortete nicht oder kennt es nicht).",

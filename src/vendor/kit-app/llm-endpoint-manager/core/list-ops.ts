@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.152.0, src/apps/llm-endpoint-manager/core/list-ops.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.159.1, src/apps/llm-endpoint-manager/core/list-ops.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { normalizeEndpoint } from "../../../kit/endpoint";
 import type { EndpointConfig } from "../../../kit/endpoint_config";
 import type { ImportResult } from "./api-types";
@@ -15,6 +15,27 @@ export function byCapability(eps: ManagedEndpoint[], cap?: Capability): ManagedE
 export function byTransport(eps: ManagedEndpoint[], transports?: EndpointTransport[]): ManagedEndpoint[] {
   const wanted = transports ?? ["http"];
   return eps.filter((e) => wanted.includes(e.transport ?? "http"));
+}
+
+/** Schema, Host und Port einer Adresse; `null`, wo sie nicht lesbar ist (dann gilt sie als anderer Ort). */
+function originOf(url: string): string | null {
+  try { return new URL(url.includes("://") ? url : `http://${url}`).origin; } catch { return null; }
+}
+
+/** Die Freigabe „Unverschlüsselt im Heimnetz erlauben“ gilt für den Ort, den der Nutzer freigegeben hat, nicht für den Eintrag: wechselt
+ *  die Adresse eines Eintrags (gleiche `id`) auf einen anderen Ort, fällt sie weg, und der Nutzer stimmt für den neuen neu zu. Reine Funktion,
+ *  ändert die Eingabe nicht. */
+export function dropStaleInsecureOptIn(before: readonly ManagedEndpoint[], after: readonly ManagedEndpoint[]): ManagedEndpoint[] {
+  const was = new Map(before.filter((e) => e.id).map((e) => [e.id, e]));
+  return after.map((e) => {
+    if (e.allowInsecureHttp !== true) return e;
+    const prev = was.get(e.id);
+    const o = originOf(e.url);
+    if (prev && o !== null && o === originOf(prev.url)) return e;
+    const { allowInsecureHttp: _drop, ...rest } = e;
+    void _drop;
+    return rest;
+  });
 }
 
 export interface ImportOutcome {

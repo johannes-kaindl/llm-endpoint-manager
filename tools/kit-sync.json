@@ -1,10 +1,10 @@
 {
   "sources": {
     "obsidian-kit": {
-      "ref": "0.152.0"
+      "ref": "0.159.1"
     },
     "code-kit": {
-      "ref": "0.124.0"
+      "ref": "0.129.1"
     }
   },
   "targets": [
@@ -14,7 +14,10 @@
       "from": "src/pure",
       "modules": [
         "endpoint-source",
-        "endpoint-secret-hook"
+        "endpoint-secret-hook",
+        "vault-path",
+        "shared-settings",
+        "output-target"
       ],
       "rewrite": [
         [
@@ -55,7 +58,16 @@
         "typed-emitter",
         "data-url",
         "backend-probe",
-        "cli-contract"
+        "cli-contract",
+        "cli-safe",
+        "loopback",
+        "iso-date",
+        "list-summary",
+        "validate-input",
+        "frontmatter-field",
+        "string-list",
+        "fold-case",
+        "filename-template"
       ]
     },
     {
@@ -72,7 +84,21 @@
         "clock",
         "keep-view",
         "settings-overview",
-        "status-indicator"
+        "status-indicator",
+        "shared-settings",
+        "plugin-api",
+        "desktop-require",
+        "safe-redirect-request"
+      ],
+      "rewrite": [
+        [
+          "../vendor/code-kit/pure/",
+          "../kit/"
+        ],
+        [
+          "../pure/",
+          "../kit/"
+        ]
       ]
     },
     {
@@ -84,7 +110,8 @@
         "request",
         "plugin-language",
         "backend-probe",
-        "cli-actions"
+        "cli-actions",
+        "endpoint-probe"
       ],
       "rewrite": [
         [

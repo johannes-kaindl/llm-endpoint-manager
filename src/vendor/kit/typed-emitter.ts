@@ -1,4 +1,4 @@
-// vendored from code-kit@0.124.0, src/ts/pure/typed-emitter.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.129.1, src/ts/pure/typed-emitter.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** A minimal typed event emitter: an event map as a type, `on` returns its own unsubscribe, `emit` is synchronous.
  *
  *  New in code-kit (Welle 38, divergence run 2026-11-25). Origin: calendar-notes `src/core/sync/events.ts:14`, copied
@@ -20,7 +20,10 @@
  *    subscription added during an emit is first called by the next emit;
  *  - listeners run in the order they subscribed.
  *  Not here: async listeners (a returned promise is not awaited, its rejection is the listener's business), `once`, wildcard
- *  events. Pure: no I/O. */
+ *  events. Pure: no I/O.
+ *
+ *  `createSignal<T>()` (Welle 47) is the one-channel form of the same contract, for the `Set` of listeners with `add`/`delete`
+ *  and a loop that 16 app files write by hand; the emitter is built on it. It adds `clear()` for a teardown. */
 
 export type Unsubscribe = () => void;
 
@@ -36,45 +39,77 @@ export interface EmitterOptions {
   onListenerError?: (error: unknown, event: string) => void;
 }
 
-interface Subscription {
-  listener: (payload: unknown) => void;
+/** One channel: the same contract as the emitter, without event names. */
+export interface Signal<T = void> {
+  on(listener: (value: T) => void): Unsubscribe;
+  /** `emit()` without an argument for a `Signal<void>`. */
+  emit(value: T): void;
+  /** Removes every subscription (teardown). A running emit calls none of the removed ones any more. */
+  clear(): void;
+  /** Number of live subscriptions. */
+  listenerCount(): number;
 }
 
-export function createEmitter<E extends object>(options: EmitterOptions = {}): Emitter<E> {
-  const byEvent = new Map<string, Set<Subscription>>();
+export interface SignalOptions {
+  /** Receives the error of a throwing listener. */
+  onListenerError?: (error: unknown) => void;
+}
+
+export function createSignal<T = void>(options: SignalOptions = {}): Signal<T> {
+  // One record per `on`, so the same function subscribed twice is two subscriptions.
+  const subs = new Set<{ listener: (value: T) => void }>();
   return {
-    on(event, listener) {
-      let subs = byEvent.get(event);
-      if (subs === undefined) {
-        subs = new Set();
-        byEvent.set(event, subs);
-      }
-      const sub: Subscription = { listener: listener as (payload: unknown) => void };
+    on(listener) {
+      const sub = { listener };
       subs.add(sub);
-      const own = subs;
       return () => {
-        own.delete(sub);
-        if (own.size === 0 && byEvent.get(event) === own) byEvent.delete(event);
+        subs.delete(sub);
       };
     },
-    emit(event, payload) {
-      const subs = byEvent.get(event);
-      if (subs === undefined) return;
+    emit(value) {
       for (const sub of [...subs]) {
         if (!subs.has(sub)) continue;
         try {
-          sub.listener(payload);
+          sub.listener(value);
         } catch (error) {
           try {
-            options.onListenerError?.(error, event);
+            options.onListenerError?.(error);
           } catch {
             // A failing error hook must not stop the remaining listeners either.
           }
         }
       }
     },
+    clear() {
+      subs.clear();
+    },
+    listenerCount() {
+      return subs.size;
+    },
+  };
+}
+
+export function createEmitter<E extends object>(options: EmitterOptions = {}): Emitter<E> {
+  const byEvent = new Map<string, Signal<unknown>>();
+  return {
+    on(event, listener) {
+      let signal = byEvent.get(event);
+      if (signal === undefined) {
+        signal = createSignal<unknown>({ onListenerError: (error) => options.onListenerError?.(error, event) });
+        byEvent.set(event, signal);
+      }
+      const off = signal.on(listener as (payload: unknown) => void);
+      const own = signal;
+      return () => {
+        off();
+        if (own.listenerCount() === 0 && byEvent.get(event) === own) byEvent.delete(event);
+      };
+    },
+    emit(event, payload) {
+      byEvent.get(event)?.emit(payload);
+    },
     listenerCount(event) {
-      return byEvent.get(event)?.size ?? 0;
+      return byEvent.get(event)?.listenerCount() ?? 0;
     },
   };
 }

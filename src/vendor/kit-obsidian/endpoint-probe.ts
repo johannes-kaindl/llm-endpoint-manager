@@ -1,0 +1,66 @@
+// vendored from obsidian-kit@0.159.1, src/obsidian/endpoint-probe.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+/** Endpunkt-Probe `GET /v1/models` mit Frist → Diagnosestatus plus Modell-IDs aus derselben Antwort (W47 E6).
+ *
+ *  Bestes Exemplar koda-agent `core/llm/probe.ts` (`probeModels`: Status und Liste aus einem Aufruf). Die Klassifikation ist code-kit `classifyEndpointStatus`,
+ *  die Anfrage `requestWithTimeout`. Weitere Träger: vault-retrieval `obsidian/http.ts`, llm-endpoint-manager `obsidian/http.ts` (`probeStatus`, `listModels`),
+ *  vault-crews `core/local-llm-client.ts` (`ping`, `listModels`) und `obsidian/app.ts` (`probeEndpoint`).
+ *
+ *  Benannte Unterschiede als Parameter (llm-endpoint-manager): Anbieter-Pfad (`path`), eigene Kopfzeilen (`headers`, ersetzen den Bearer, z. B. Anthropic),
+ *  eigene Modell-Extraktion (`extractModels`), Ausweichpfad nur bei 404 (`fallbackPath`, Draw Things) und `accept: "any-2xx"` (A1111/ComfyUI: jede 2xx-Antwort zählt).
+ *  Angeglichen ohne Grund zur Abweichung: Modelle nur aus einer 2xx-Antwort (ein Fehlerkörper mit `data` ist keine Modell-Liste); vault-crews wertete jedes JSON
+ *  als erreichbar und gab den Status verloren, hier zählt die Form der Liste. */
+import type { RequestUrlParam, RequestUrlResponse } from "obsidian";
+import { classifyEndpointStatus, extractModelIds, type EndpointStatus, type ProbeInput } from "../kit/endpoint_diagnostics";
+import { authHeaders, EndpointInsecureError, type EndpointConfig } from "../kit/endpoint_config";
+import { normalizeEndpoint } from "../kit/endpoint";
+import type { TimeoutTimers } from "../kit/timeout";
+import { requestJson, type JsonResponse } from "./request";
+import { realClock } from "./clock";
+
+export interface ProbeModelListOptions {
+  /** Frist je Anfrage (Vorgabe 5000 ms). */
+  timeoutMs?: number;
+  /** Vorgabe `/v1/models`, angehängt an die Basis-URL ohne `/v1`. */
+  path?: string;
+  /** Zweiter Versuch, nur wenn `path` 404 antwortet. */
+  fallbackPath?: string;
+  /** Ersetzt `Authorization: Bearer <apiKey>` vollständig. */
+  headers?: Record<string, string>;
+  extractModels?: (body: unknown) => string[];
+  /** `"model-list"` (Vorgabe): erreichbar nur mit `{ data: [...] }` und 200. `"any-2xx"`: jede 2xx-Antwort. */
+  accept?: "model-list" | "any-2xx";
+  timers?: TimeoutTimers;
+  /** Ersetzt `requestUrl` (Test-Port). */
+  request?: (params: RequestUrlParam) => Promise<RequestUrlResponse>;
+}
+
+export interface ModelListProbe { status: EndpointStatus; models: string[] }
+
+function probeInput(r: JsonResponse): ProbeInput {
+  if (r.failure === "timeout") return { kind: "timeout" };
+  if (r.failure === "network") return { kind: "error", message: r.message };
+  return { kind: "response", status: r.status, body: r.json };
+}
+
+/** Eine Probe; wirft nie. Die Klartexte des Status sind deutsch (code-kit), für andere Sprachen den `kind` abbilden. */
+export async function probeModelList(cfg: EndpointConfig, opts: ProbeModelListOptions = {}): Promise<ModelListProbe> {
+  const base = normalizeEndpoint(cfg.url);
+  let headers: Record<string, string>;
+  try {
+    headers = opts.headers ?? authHeaders(cfg.apiKey === "" ? undefined : cfg.apiKey, { url: cfg.url, allowInsecureHttp: cfg.allowInsecureHttp });
+  } catch (e) {
+    if (!(e instanceof EndpointInsecureError)) throw e;
+    return { status: classifyEndpointStatus({ kind: "error", message: "the key is not sent unencrypted to this address" }), models: [] };
+  }
+  const get = (path: string): Promise<JsonResponse> => requestJson(
+    { url: `${base}${path}`, headers },
+    { timeoutMs: opts.timeoutMs ?? 5000, timers: opts.timers ?? realClock, ...(opts.request ? { request: opts.request } : {}) },
+  );
+  let res = await get(opts.path ?? "/v1/models");
+  if (res.status === 404 && opts.fallbackPath !== undefined) res = await get(opts.fallbackPath);
+  const status = opts.accept === "any-2xx" && res.ok
+    ? classifyEndpointStatus({ kind: "response", status: 200, body: { data: [] } })
+    : classifyEndpointStatus(probeInput(res));
+  const models = res.ok ? (opts.extractModels ?? extractModelIds)(res.json) : [];
+  return { status, models };
+}

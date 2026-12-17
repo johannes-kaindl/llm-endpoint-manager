@@ -1,4 +1,4 @@
-// vendored from code-kit@0.124.0, src/ts/pure/model-context.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.129.1, src/ts/pure/model-context.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { ANTHROPIC_VERSION } from "./anthropic-wire";
 import type { CapabilityFetch } from "./capabilities";
 import { withTimeout, type TimeoutTimers } from "./timeout";
@@ -8,20 +8,47 @@ export interface ModelContext {
   loadedContextLength?: number;
 }
 
+/** What LM Studio's `GET /api/v0/models` says about one model beyond the two lengths. */
+export interface LmStudioDetails extends ModelContext {
+  quantization?: string;
+  /** `loaded`, `not-loaded`: as the server words it. */
+  state?: string;
+}
+
+/** The row of `data` whose `id` is `model`; `null` when `json` is no record, `data` is no array or no record row carries that id
+ *  (the first such row wins; a `null` or non-record row is skipped, never a throw). */
 function findById(json: unknown, model: string): Record<string, unknown> | null {
+  if (typeof json !== "object" || json === null) return null;
   const data = (json as { data?: unknown }).data;
   if (!Array.isArray(data)) return null;
-  const hit = (data as unknown[]).find((x) => (x as { id?: unknown }).id === model);
-  return (hit as Record<string, unknown> | undefined) ?? null;
+  for (const row of data as unknown[]) {
+    if (typeof row === "object" && row !== null && (row as { id?: unknown }).id === model) return row as Record<string, unknown>;
+  }
+  return null;
+}
+
+function lmStudioLengths(m: Record<string, unknown>): ModelContext {
+  const out: ModelContext = {};
+  if (typeof m.max_context_length === "number") out.maxContextLength = m.max_context_length;
+  if (typeof m.loaded_context_length === "number") out.loadedContextLength = m.loaded_context_length;
+  return out;
 }
 
 /** LM Studio GET /api/v0/models → per-Modell-Kontextlängen. null wenn Modell fehlt. */
 export function parseLmStudioContext(json: unknown, model: string): ModelContext | null {
   const m = findById(json, model);
+  return m ? lmStudioLengths(m) : null;
+}
+
+/** {@link parseLmStudioContext} with `quantization` and `state`, for a surface that describes the model. A field of another type
+ *  is left out; a model that is not listed is `null`. Never throws. Lifted from vault-retrieval `obsidian/chat_client.ts`
+ *  (`modelInfo`, Welle 47). */
+export function parseLmStudioDetails(json: unknown, model: string): LmStudioDetails | null {
+  const m = findById(json, model);
   if (!m) return null;
-  const out: ModelContext = {};
-  if (typeof m.max_context_length === "number") out.maxContextLength = m.max_context_length;
-  if (typeof m.loaded_context_length === "number") out.loadedContextLength = m.loaded_context_length;
+  const out: LmStudioDetails = lmStudioLengths(m);
+  if (typeof m.quantization === "string") out.quantization = m.quantization;
+  if (typeof m.state === "string") out.state = m.state;
   return out;
 }
 
@@ -48,17 +75,10 @@ export function parseOllamaContext(json: unknown): ModelContext | null {
  *  the same answer; this reads the other field, for the other question. Origin: Welle 27, task "model-context kennt keinen
  *  Anthropic-Zweig" in obsidian-kit. Source: platform.claude.com/docs/en/api/models/list.md (read 2026-10-25). */
 export function parseAnthropicContext(json: unknown, model: string): ModelContext | null {
-  if (typeof json !== "object" || json === null) return null;
-  const data = (json as { data?: unknown }).data;
-  if (!Array.isArray(data)) return null;
-  for (const row of data as unknown[]) {
-    if (typeof row !== "object" || row === null) continue;
-    const r = row as Record<string, unknown>;
-    if (r.id !== model) continue;
-    const n = r.max_input_tokens;
-    return typeof n === "number" && Number.isInteger(n) && n > 0 ? { maxContextLength: n } : {};
-  }
-  return null;
+  const r = findById(json, model);
+  if (!r) return null;
+  const n = r.max_input_tokens;
+  return typeof n === "number" && Number.isInteger(n) && n > 0 ? { maxContextLength: n } : {};
 }
 
 /** The context length to rely on: what the server has LOADED, else what the model can do at most, else

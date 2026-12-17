@@ -1,4 +1,4 @@
-// vendored from code-kit@0.124.0, src/ts/pure/cli-contract.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.129.1, src/ts/pure/cli-contract.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // cli-contract — the contract for plugin commands at the Obsidian CLI: command names, the reserved parameters, the envelope a
 // command answers with under `format=json`, the text form, the error codes, the status command, and the checks that hold a
 // plugin to all of it. Platform-neutral: nothing here imports `obsidian`. The helper that calls `registerCliHandler` lives in
@@ -143,7 +143,11 @@
 //    a list and has a default.
 //  - Text from a model leaves an action the way the app would store it (the same cleaning), never raw. A draft the app shows
 //    for a review before it keeps it stays in the app: the CLI action is the preview.
+import { isCalendarDay } from "./iso-date";
 import { isRecord } from "./is-record";
+import { summarizeList } from "./list-summary";
+import { withTimeout, type TimeoutTimers } from "./timeout";
+import { validateInput } from "./validate-input";
 
 /** The contract number an envelope of this module carries. `1` is the frozen form of 2026-12-04; `0` was the draft. It rises when
  *  one of the closed lists grows (effects, error codes, run outcomes, reserved parameter names, guards). */
@@ -893,9 +897,13 @@ export class CliActionError extends Error {
 export interface CliSealedOptions {
   /** Sees every foreign error before it is replaced: to log it (the answer never carries it), or to map the error kinds of
    *  the plugin to sentences of its own by RETURNING a {@link CliActionError}. Anything else it returns is ignored; what it
-   *  throws is sealed like the error itself, unless that is a {@link CliActionError}. Synchronous. */
+   *  throws is sealed like the error itself, unless that is a {@link CliActionError}. Synchronous: what an `async` function
+   *  resolves to is ignored, and its rejection is swallowed. */
   onForeign?: (error: unknown) => CliActionError | void;
 }
+
+const isThenable = (v: unknown): v is PromiseLike<unknown> =>
+  ((typeof v === "object" && v !== null) || typeof v === "function") && typeof (v as { then?: unknown }).then === "function";
 
 /** What leaves instead of `error`. `instanceof` on purpose, not the shape test of {@link cliErrorOf}: a foreign error that
  *  happens to carry a `code` such as `refused` would otherwise take its message out with it. */
@@ -904,6 +912,7 @@ function sealedError(error: unknown, message: string, hint: string | undefined, 
   try {
     const own: unknown = opts.onForeign?.(error);
     if (own instanceof CliActionError) return own;
+    if (isThenable(own)) own.then(undefined, () => undefined);
   } catch (e) {
     if (e instanceof CliActionError) return e;
   }
@@ -926,11 +935,15 @@ export async function cliSealed<T>(work: () => T | Promise<T>, message: string, 
   }
 }
 
-/** {@link cliSealed} for a synchronous reader, the state callback of the status command. Not for a `work` that returns a
- *  promise: its rejection would pass by. */
+/** {@link cliSealed} for a synchronous reader, the state callback of the status command. Should `work` return a promise all the
+ *  same, the promise that comes back is sealed like the throw, so that its rejection does not pass by. */
 export function cliSealedSync<T>(work: () => T, message: string, hint?: string, opts: CliSealedOptions = {}): T {
   try {
-    return work();
+    const value = work();
+    if (!isThenable(value)) return value;
+    return value.then(undefined, (e: unknown) => {
+      throw sealedError(e, message, hint, opts);
+    }) as T;
   } catch (e) {
     throw sealedError(e, message, hint, opts);
   }
@@ -990,18 +1003,191 @@ export function cliNumberParam(
   throw new CliActionError("usage", `parameter "${name}" has to be ${kind}${range}, got "${oneLine(text).slice(0, 40)}"`);
 }
 
+// ── parameter and answer helpers ────────────────────────────────────────────────────────────────────────────────────────
+// Lifted out of the CLI files of the obsidian-kit apps (Welle 47), where each carried its own copy with its own wording.
+
+/** "1 note", "3 notes": a count in the English sentence of an answer. `many` for a plural that is not `one` plus "s". */
+export function cliCount(n: number, one: string, many = `${one}s`): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
+/** The cap of a list: what an action puts into its `params`, and the reader of that parameter. */
+export interface CliLimit {
+  readonly param: CliParamSpec;
+  /** The cap of a call: the fallback when the parameter was not given; anything but a whole number in the range is `usage`. */
+  read(values: Readonly<Record<string, string>>): number;
+}
+
+/**
+ * `limit=` from one declaration, so that the help and the reader cannot say two things. `what` is what is capped, in the
+ * plural ("notes", "rows, the newest ones"); without `max` there is no upper bound. `name` for a second cap of one action
+ * (`months=`).
+ */
+export function cliLimit(what: string, o: { fallback: number; max?: number; name?: string }): CliLimit {
+  const { fallback, max, name = "limit" } = o;
+  const range = max === undefined ? `default ${fallback}` : `1 to ${max}, default ${fallback}`;
+  const bounds = { fallback, min: 1, whole: true, ...(max === undefined ? {} : { max }) };
+  return {
+    param: { name, value: "<n>", description: `At most this many ${what} (${range}).` },
+    read: (values) => cliNumberParam(values, name, bounds),
+  };
+}
+
+/** A list cut to its cap, with what an answer says about the cut. */
+export interface CliShown<T> {
+  /** The first `limit` items: for `details` and `data`. */
+  shown: T[];
+  total: number;
+  /** For `data.truncated`. */
+  truncated: boolean;
+  /** The line that says what was left out, or no line: spread it into `details`. */
+  more: string[];
+}
+
+/**
+ * Cuts a list for an answer: "3 more not shown (limit=20)". `max` names the upper bound of `limit=`, `narrow` the parameters
+ * that make the list smaller, `older` says "older" for a list that starts at its newest end. The cut is
+ * {@link summarizeList}.
+ */
+export function cliShown<T>(items: readonly T[], limit: number, o: { max?: number; narrow?: string; older?: boolean } = {}): CliShown<T> {
+  const { shown, rest } = summarizeList(items, limit);
+  const bound = o.max === undefined ? "" : `, at most ${o.max}`;
+  const narrow = o.narrow === undefined ? "" : `; narrow with ${o.narrow}`;
+  const more = rest === 0 ? [] : [`${rest} ${o.older === true ? "older" : "more"} not shown (limit=${limit}${bound}${narrow})`];
+  return { shown, total: items.length, truncated: rest > 0, more };
+}
+
+/** Options of {@link cliTextParam} and {@link cliRequiredParam}. */
+export interface CliTextOptions {
+  /** What to do instead, when the value is refused. */
+  hint?: string;
+  /** Give the value with its white space (content of a file, a JSON value). A blank value is refused either way. */
+  raw?: boolean;
+}
+
+const given = (values: Readonly<Record<string, string>>, name: string): string | undefined => {
+  const raw = own(values, name);
+  return raw === undefined ? undefined : typeof raw === "string" ? raw : "";
+};
+
+function textOf(text: string, name: string, raw: boolean | undefined, hint: string | undefined): string {
+  if (text.trim() === "") throw new CliActionError("usage", `parameter "${name}" is empty`, hint);
+  return raw === true ? text : text.trim();
+}
+
+/**
+ * A text an action takes as an optional parameter: `undefined` when it was not given, otherwise the trimmed text. Given but
+ * blank is `usage`: {@link checkCliParams} refuses that only for a required parameter, and a filter that is silently not
+ * applied answers for more than was asked.
+ */
+export function cliTextParam(values: Readonly<Record<string, string>>, name: string, o: CliTextOptions = {}): string | undefined {
+  const text = given(values, name);
+  return text === undefined ? undefined : textOf(text, name, o.raw, o.hint ?? "Give it a value or leave it out.");
+}
+
+/** {@link cliTextParam} for a parameter the action cannot do without: missing or blank is `usage`. */
+export function cliRequiredParam(values: Readonly<Record<string, string>>, name: string, o: CliTextOptions = {}): string {
+  const text = given(values, name);
+  if (text === undefined) throw new CliActionError("usage", `parameter "${name}" is missing`, o.hint);
+  return textOf(text, name, o.raw, o.hint);
+}
+
+/** Options of the choice readers. */
+export interface CliChoiceOptions {
+  /** Read `3m` as the choice `3M`; the answer is always the listed spelling. */
+  ignoreCase?: boolean;
+  /** What to do instead, when the value is refused. */
+  hint?: string;
+}
+
+function choiceOf<T extends string>(text: string, choices: readonly T[], ignoreCase: boolean | undefined): T | undefined {
+  const same = ignoreCase === true ? (c: string): boolean => c.toLowerCase() === text.toLowerCase() : (c: string): boolean => c === text;
+  return choices.find(same);
+}
+
+const got = (text: string): string => `got "${oneLine(text).slice(0, 40)}"`;
+
 /**
  * A choice an action takes as a parameter (`mode=title`), from the checked values of a call: the fallback when the parameter was not
- * given, otherwise the given text, which has to be exactly one of `choices` (case as written). Anything else (another word, an empty
- * value, the `true` of a parameter given without a value) throws the `usage` error of the contract and lists the choices.
+ * given (without a fallback: `undefined`), otherwise the given text, which has to be exactly one of `choices` (case as written,
+ * unless `ignoreCase`). Anything else (another word, an empty value, the `true` of a parameter given without a value) throws the
+ * `usage` error of the contract and lists the choices.
  */
-export function cliChoiceParam<T extends string>(values: Readonly<Record<string, string>>, name: string, choices: readonly T[], fallback: T): T {
-  const raw = own(values, name);
-  if (raw === undefined) return fallback;
-  const text = typeof raw === "string" ? raw : "";
-  const hit = choices.find((c) => c === text);
+export function cliChoiceParam<T extends string>(values: Readonly<Record<string, string>>, name: string, choices: readonly T[], fallback: T, o?: CliChoiceOptions): T;
+export function cliChoiceParam<T extends string>(values: Readonly<Record<string, string>>, name: string, choices: readonly T[], fallback?: T, o?: CliChoiceOptions): T | undefined;
+export function cliChoiceParam<T extends string>(values: Readonly<Record<string, string>>, name: string, choices: readonly T[], fallback?: T, o: CliChoiceOptions = {}): T | undefined {
+  const text = given(values, name);
+  if (text === undefined) return fallback;
+  const hit = choiceOf(text, choices, o.ignoreCase);
   if (hit !== undefined) return hit;
-  throw new CliActionError("usage", `parameter "${name}" has to be one of ${choices.join(", ")}, got "${oneLine(text).slice(0, 40)}"`);
+  throw new CliActionError("usage", `parameter "${name}" has to be one of ${choices.join(", ")}, ${got(text)}`, o.hint);
+}
+
+/** {@link cliChoiceParam} for a parameter the action cannot do without. */
+export function cliRequiredChoiceParam<T extends string>(values: Readonly<Record<string, string>>, name: string, choices: readonly T[], o: CliChoiceOptions = {}): T {
+  const hit = cliChoiceParam(values, name, choices, undefined, o);
+  if (hit === undefined) throw new CliActionError("usage", `parameter "${name}" is missing`, o.hint);
+  return hit;
+}
+
+/**
+ * Several choices in one parameter (`transports=http,shortcuts`): `undefined` when it was not given, otherwise each named
+ * choice once, in the order given. A part that is no choice, an empty one included, is `usage`.
+ */
+export function cliChoiceListParam<T extends string>(values: Readonly<Record<string, string>>, name: string, choices: readonly T[], o: CliChoiceOptions = {}): T[] | undefined {
+  const text = given(values, name);
+  if (text === undefined) return undefined;
+  const picked = text.split(",").map((part) => {
+    const hit = choiceOf(part.trim(), choices, o.ignoreCase);
+    if (hit !== undefined) return hit;
+    throw new CliActionError("usage", `parameter "${name}" has to be a comma-separated list of ${choices.join(", ")}, ${got(part.trim())}`, o.hint);
+  });
+  return [...new Set(picked)];
+}
+
+/**
+ * A day an action takes as a parameter (`from=2026-09-01`): `undefined` when it was not given, otherwise the text, which has to be
+ * a day of the calendar ({@link isCalendarDay}: 2026-02-30 is none). `time` also allows a date with a time of day and no offset
+ * (`2026-09-01T10:00`), the `date-time` rule of {@link validateInput}.
+ */
+export function cliDateParam(values: Readonly<Record<string, string>>, name: string, o: { time?: boolean; hint?: string } = {}): string | undefined {
+  const text = cliTextParam(values, name, o.hint === undefined ? {} : { hint: o.hint });
+  if (text === undefined || isCalendarDay(text)) return text;
+  if (o.time === true && validateInput({ type: "object", properties: { v: { type: "string", format: "date-time" } } }, { v: text }).ok) return text;
+  const form = o.time === true ? "YYYY-MM-DD or YYYY-MM-DDTHH:MM" : "YYYY-MM-DD";
+  throw new CliActionError("usage", `parameter "${name}" has to be a date as ${form}, ${got(text)}`, o.hint);
+}
+
+/** How long an action waits before it answers with an error: the CLI waits for a handler, and a call that hangs says nothing. */
+export const CLI_DEADLINE_MS = 240_000;
+
+/** Options of {@link cliWithDeadline}. */
+export interface CliDeadlineOptions {
+  /** What is waited for, as the start of the sentence: "the export of Note.md". */
+  what: string;
+  timers: TimeoutTimers;
+  /** Default {@link CLI_DEADLINE_MS}; less for a mere look at a server. */
+  ms?: number;
+  /** What became of the work, after a semicolon: "nothing was written". */
+  note?: string;
+  hint?: string;
+  /** What stands next to the error in the envelope (`effect`), when the action knows it. */
+  extra?: CliErrorExtra;
+}
+
+/**
+ * Runs `work` with a deadline. At the deadline the signal is aborted, the late result is dropped and `failed` is thrown. The signal
+ * is an offer: work that cannot be stopped (`requestUrl`) ignores it and runs on. What `work` throws passes unchanged; wrap in
+ * {@link cliSealed} where a foreign message must not leave. The wait is {@link withTimeout}.
+ */
+export async function cliWithDeadline<T>(work: (signal: AbortSignal) => T | Promise<T>, o: CliDeadlineOptions): Promise<T> {
+  const ms = o.ms ?? CLI_DEADLINE_MS;
+  const controller = new AbortController();
+  const result = await withTimeout((async () => work(controller.signal))(), ms, o.timers);
+  if (!result.timedOut) return result.value;
+  controller.abort();
+  const note = o.note === undefined ? "" : `; ${o.note}`;
+  throw new CliActionError("failed", `${o.what} did not finish within ${ms / 1000} s${note}`, o.hint, o.extra);
 }
 
 /** A text of someone else's making (a model name, a folder from the settings) as a value the status command may show: one line,

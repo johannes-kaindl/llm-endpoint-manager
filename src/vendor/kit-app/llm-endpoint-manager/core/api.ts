@@ -1,5 +1,5 @@
-// vendored from obsidian-kit@0.152.0, src/apps/llm-endpoint-manager/core/api.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
-import { createEmitter } from "../../../kit/typed-emitter";
+// vendored from obsidian-kit@0.159.1, src/apps/llm-endpoint-manager/core/api.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+import { createSignal } from "../../../kit/typed-emitter";
 import { createModelListCache } from "../../../kit/model-list-cache";
 import { redactKeys } from "../../../kit/redact";
 import { errorMessage } from "../../../kit/error-message";
@@ -50,6 +50,7 @@ function toApiEndpoint(e: ManagedEndpoint, secrets: SecretStore): ApiEndpoint {
   if (e.models) out.models = withVision(e.models);
   if (e.transport) out.transport = e.transport;
   if (e.shortcut) out.shortcut = e.shortcut;
+  if (e.allowInsecureHttp === true) out.allowInsecureHttp = true;
   return out;
 }
 
@@ -69,7 +70,7 @@ function toResolved(m: Materialized): ResolvedEndpoint {
 export function createManagerApi(deps: ApiDeps): ManagerApiHandle {
   const reachability = createReachabilityCache(() => deps.now());
   const models = createModelListCache();
-  const emitter = createEmitter<{ changed: undefined }>();
+  const changed = createSignal();
   const callers: CallerRecord[] = [];
   const token = (sid: string): string | null => deps.secrets.get(sid);
   const record = (caller: string | undefined, capability?: Capability): void => {
@@ -79,7 +80,7 @@ export function createManagerApi(deps: ApiDeps): ManagerApiHandle {
   };
   const safeProbe = (m: Materialized): Promise<boolean> => deps.probe(m, m.ep.provider).catch(() => false);
   const find = (id: string): ManagedEndpoint | undefined => deps.settings().endpoints.find((e) => e.id === id);
-  const notifyChanged = (): void => { emitter.emit("changed", undefined); };
+  const notifyChanged = (): void => { changed.emit(); };
 
   const api: ManagerApi = {
     version: LLM_ENDPOINT_MANAGER_API_VERSION,
@@ -140,7 +141,7 @@ export function createManagerApi(deps: ApiDeps): ManagerApiHandle {
       notifyChanged();
       return out.result satisfies ImportResult;
     },
-    on(_event, cb) { return emitter.on("changed", () => { cb(); }); },
+    on(_event, cb) { return changed.on(() => { cb(); }); },
   };
 
   return {

@@ -1,5 +1,12 @@
-// vendored from obsidian-kit@0.152.0, src/obsidian/folder-suggest.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.159.1, src/obsidian/folder-suggest.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { AbstractInputSuggest, type App, type TFolder } from "obsidian";
+import { canonVaultDir } from "../kit/vault-path";
+
+export interface FolderSuggestOptions {
+  /** Basisordner (Vault-Pfad, auch als Funktion, falls er sich zur Laufzeit ändert). Vorgeschlagen werden nur Ordner darunter, und ins Feld kommt der Teil relativ
+   *  zum Basisordner. Leer: alle Ordner des Vaults. Gedacht für ein Feld in einem `render`-Hatch: Obsidians natives Steuerelement `folder` speichert immer den Vault-Pfad. */
+  base?: string | (() => string);
+}
 
 /** Ordner-Autocomplete für ein Settings-Textfeld (REGISTRY „Ordner-Autocomplete
  *  im Settings-Textfeld", n=4: vault-rag → lig → kuro → apple-health).
@@ -12,15 +19,17 @@ export class FolderSuggest extends AbstractInputSuggest<string> {
   constructor(
     app: App,
     private textInputEl: HTMLInputElement,
+    private options: FolderSuggestOptions = {},
   ) {
     super(app, textInputEl);
   }
 
   getSuggestions(query: string): string[] {
     const q = query.toLowerCase();
-    return this.app.vault
-      .getAllFolders()
-      .map((f: TFolder) => f.path)
+    const { base } = this.options;
+    const dir = canonVaultDir(typeof base === "function" ? base() : base);
+    const paths = this.app.vault.getAllFolders().map((f: TFolder) => f.path);
+    return (dir === "" ? paths : paths.filter((p) => p.startsWith(`${dir}/`)).map((p) => p.slice(dir.length + 1)))
       .filter((p: string) => p.toLowerCase().includes(q))
       .slice(0, 20);
   }

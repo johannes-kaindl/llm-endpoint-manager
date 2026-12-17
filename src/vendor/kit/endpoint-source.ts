@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.152.0, src/pure/endpoint-source.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.159.1, src/pure/endpoint-source.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { hydrateEndpointSecrets, resolveActiveEndpointConfig, type EndpointConfig } from "./endpoint_config";
 import type { SecretStore } from "./secrets";
 import { familyFromName, type BackendId, type FamilyId, type ModelFamilyId } from "./sampling-profiles";
@@ -16,6 +16,20 @@ export type ApiErrorCode = "no-endpoint" | "not-found" | "disabled" | "secret-mi
  *  `audio-provider`, `describe-provider`, `image-gen-provider`, `ocr-provider`, `filename-sanitizer-source`, `pseudonymizer-source`, die `message: string` als Pflichtfeld tragen): der Manager füllt es, wo der Grund schon als Text vorliegt, eine ältere
  *  Fassung des Managers liefert `{ error }` allein. Anzeige, nicht tragend: wer verzweigt, liest `error`. Pflicht wäre ein v2 und ist bewusst nicht gewählt (additiv, kein Bruch für die Konsumenten). */
 export interface ApiError { error: ApiErrorCode; message?: string }
+/** Der englische Satz zu einem Fehlercode des Managers (CLI-Antworten, Konsole), ohne Adresse und ohne Schlüssel. Träger: ghostline und
+ *  lingotuner `obsidian/cli.ts` (Tabelle `REASONS`); Vorlage ist lingotuner. Angeglichen ohne Grund zur Abweichung: „offers no endpoint“ nennt
+ *  den Manager statt „it“, `unreachable` steht in derselben Tabelle. Der Manager ist ein fremdes Plugin: ein anderes Wort von dort ergibt
+ *  `undefined` und wird nicht wiederholt. */
+export function endpointErrorSentence(code: string | undefined, capability: Capability = "chat"): string | undefined {
+  const sentences: Record<ApiErrorCode, string> = {
+    "no-endpoint": `the LLM Endpoint Manager offers no endpoint for ${capability}`,
+    "not-found": "the chosen endpoint does not exist any more",
+    disabled: "the chosen endpoint is switched off",
+    "secret-missing": "the key of the chosen endpoint is missing in the keychain",
+    unreachable: "the LLM Endpoint Manager did not answer",
+  };
+  return code !== undefined && Object.prototype.hasOwnProperty.call(sentences, code) ? sentences[code as ApiErrorCode] : undefined;
+}
 /** `family` ist der Sampling-Schlüssel; `displayFamily` die Anzeige-Familie (kann `apple-fm` sein,
  *  das keinen Sampling-Schlüssel hat). Fehlt `displayFamily`, gilt `family` gespiegelt.
  *  `vision` ist additiv in API v1 (`version` bleibt 1) und **optional**: ob das Modell Bilder liest, vom Manager aus Familie und Alias
@@ -37,6 +51,8 @@ export interface ApiEndpoint {
   defaultModel?: string; enabled: boolean; hasSecret: boolean;
   backend?: BackendId; models?: ApiModelInfo[];
   transport?: EndpointTransport; shortcut?: ShortcutTransportConfig;
+  /** Additiv: der Nutzer hat diesem Endpunkt erlaubt, den Schlüssel über http an einen fremden Rechner zu senden (Heimnetz). Fehlt = nein. */
+  allowInsecureHttp?: boolean;
 }
 export interface ResolvedEndpoint {
   id: string; label: string; config: EndpointConfig; defaultModel?: string; backend?: BackendId; models?: ApiModelInfo[];

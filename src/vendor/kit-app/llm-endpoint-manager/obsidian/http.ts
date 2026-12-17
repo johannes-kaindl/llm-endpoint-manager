@@ -1,11 +1,12 @@
-// vendored from obsidian-kit@0.152.0, src/apps/llm-endpoint-manager/obsidian/http.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.159.1, src/apps/llm-endpoint-manager/obsidian/http.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // uebernommen aus lingotuner/src/obsidian/http.ts (probeEndpoint/listModels/clientFor), 2026-09-13 — Abweichung: Pfad und Modell-Extraktion je Provider
 import { Platform } from "obsidian";
 import { classifyEndpointStatus, type EndpointStatus } from "../../../kit/endpoint_diagnostics";
-import { normalizeEndpoint } from "../../../kit/endpoint";
-import { authHeaders, type EndpointConfig } from "../../../kit/endpoint_config";
+import { anthropicAuthHeaders, authHeaders, EndpointInsecureError, type EndpointConfig } from "../../../kit/endpoint_config";
 import { ANTHROPIC_VERSION } from "../../../kit/anthropic-wire";
-import { requestWithTimeout } from "../../../kit-obsidian/request";
+import { createCapabilityFetch } from "../../../kit-obsidian/request";
+import { probeModelList } from "../../../kit-obsidian/endpoint-probe";
+import { realClock } from "../../../kit-obsidian/clock";
 import { fetchModelKind, parseModelKind, probeBaseUrl, type CapabilityFetch, type ModelKind } from "../../../kit/capabilities";
 import type { ModelContext } from "../../../kit/model-context";
 import { fetchEndpointContext } from "../../../kit-obsidian/backend-probe";
@@ -14,37 +15,25 @@ import type { Provider } from "../core/model";
 
 export const PROBE_TIMEOUT_MS = 5000;
 
-type Wire = { status: number; text: string; timedOut: boolean; error: string | null };
-
-/** Eine Anfrage über den Kit-Baustein `requestWithTimeout` (obsidian-kit `request`, hervorgegangen aus dem früheren `send` hier):
- *  Frist, synchroner Wurf gefangen, Fehler als Wert, Meldungen ohne Geheimnisse. Hier nur noch die Übersetzung in die `Wire`-Form,
- *  die `probeStatus`/`listModels`/`capabilityFetch` lesen: ein Status außerhalb 2xx bleibt ein Status mit Körper (die Diagnose
- *  braucht ihn), eine Zeitüberschreitung `timedOut`, ein Netzfehler `error`. */
-async function send(url: string, timeoutMs: number, headers?: Record<string, string>, method = "GET", body?: string): Promise<Wire> {
-  const r = await requestWithTimeout({ url, method, headers, body }, { timeoutMs, timers: window });
-  if (r.ok || r.kind === "http") return { status: r.status, text: r.text, timedOut: false, error: null };
-  if (r.kind === "timeout") return { status: 0, text: "", timedOut: true, error: null };
-  return { status: 0, text: "", timedOut: false, error: r.message };
-}
-
-/** Transport für die Backend-/Capability-Probe (`probeEndpoint`, `fetchCapabilities` aus dem
- *  Kit): Status ≠ 2xx oder nicht parsebares JSON → `null`, nie ein Wurf (CapabilityFetch-Vertrag). */
-export const capabilityFetch: CapabilityFetch = async (req) => {
-  const res = await send(req.url, PROBE_TIMEOUT_MS, req.headers, req.method ?? "GET", req.body);
-  if (res.timedOut || res.error !== null || res.status < 200 || res.status >= 300) return null;
-  try { return { json: JSON.parse(res.text) }; } catch { return null; }
-};
+/** Transport für die Backend-/Capability-Probe (`probeEndpoint`, `fetchCapabilities` aus dem Kit): Status ≠ 2xx oder nicht parsebares JSON → `null`,
+ *  nie ein Wurf (CapabilityFetch-Vertrag). Kit-Baustein `createCapabilityFetch` (Herkunft: diese Datei) mit der 5-s-Frist der Probe. */
+export const capabilityFetch: CapabilityFetch = createCapabilityFetch({ timeoutMs: PROBE_TIMEOUT_MS, timers: realClock });
 
 /** Kopfzeilen der Probe: Anthropic nimmt den Schlüssel in `x-api-key` und verlangt `anthropic-version` (ohne sie 401/400),
  *  alle anderen Anbieter `Authorization: Bearer`. `requestUrl` läuft im Hauptprozess, der Browser-Header für CORS ist hier
  *  nicht nötig (er gehört in den Transport der Plugins, die aus dem Renderer senden). */
 export function probeHeaders(cfg: EndpointConfig, provider: Provider): Record<string, string> {
-  if (provider !== "anthropic") return authHeaders(cfg.apiKey);
-  return { ...(cfg.apiKey ? { "x-api-key": cfg.apiKey } : {}), "anthropic-version": ANTHROPIC_VERSION };
+  const target = { url: cfg.url, allowInsecureHttp: cfg.allowInsecureHttp };
+  if (provider !== "anthropic") return authHeaders(cfg.apiKey, target);
+  return { ...anthropicAuthHeaders(cfg.apiKey, target), "anthropic-version": ANTHROPIC_VERSION };
 }
 
-function target(cfg: EndpointConfig, provider: Provider, probe: ReturnType<typeof providerProbe>, path: string | undefined = probe?.path): string {
-  return `${normalizeEndpoint(cfg.url)}${path ?? ""}`;
+/** Wie `probeHeaders`, aber `null`, wenn der Schlüssel an diese Adresse nicht gehen darf (http an einen fremden Rechner ohne Freigabe des Endpunkts): die Probe fragt dann nicht an. */
+function probeHeadersOrNull(cfg: EndpointConfig, provider: Provider): Record<string, string> | null {
+  try { return probeHeaders(cfg, provider); } catch (e) {
+    if (e instanceof EndpointInsecureError) return null;
+    throw e;
+  }
 }
 
 /** `apple-shortcuts` hat keinen HTTP-Pfad (Spec § Baustein 2): Erreichbarkeit ist ein reiner
@@ -66,20 +55,15 @@ export function applePlatformStatus(): EndpointStatus {
 export async function probeStatus(cfg: EndpointConfig, provider: Provider, timeoutMs: number = PROBE_TIMEOUT_MS): Promise<EndpointStatus> {
   if (provider === "apple-shortcuts") return applePlatformStatus();
   const probe = providerProbe(provider);
-  let res = await send(target(cfg, provider, probe), timeoutMs, probeHeaders(cfg, provider));
-  // Ein Server ohne die Liste (Draw Things) antwortet 404, ist aber da: dann der Ausweichpfad. Nur 404, nicht 401/5xx/Netzfehler.
-  if (res.status === 404 && probe?.fallbackPath) res = await send(target(cfg, provider, probe, probe.fallbackPath), timeoutMs, probeHeaders(cfg, provider));
-  if (res.timedOut) return classifyEndpointStatus({ kind: "timeout" });
-  if (res.error !== null) return classifyEndpointStatus({ kind: "error", message: res.error });
-  if (provider === "a1111" || provider === "comfy") {
-    const ok = res.status >= 200 && res.status < 300;
-    return ok
-      ? { reachable: true, kind: "ok", klartext: "Verbunden" }
-      : classifyEndpointStatus({ kind: "response", status: res.status, body: null });
-  }
-  let body: unknown = null;
-  try { body = JSON.parse(res.text); } catch { /* kein JSON → not-an-llm-api */ }
-  return classifyEndpointStatus({ kind: "response", status: res.status, body });
+  if (!probe) return applePlatformStatus();
+  const headers = probeHeadersOrNull(cfg, provider);
+  if (headers === null) return classifyEndpointStatus({ kind: "error", message: "the key is not sent unencrypted to this address" });
+  // Ein Server ohne die Liste (Draw Things) antwortet 404, ist aber da: `fallbackPath`, nur bei 404, nicht bei 401/5xx/Netzfehler.
+  return (await probeModelList(cfg, {
+    timeoutMs, path: probe.path, headers, extractModels: (body) => probe.models(body),
+    ...(probe.fallbackPath === undefined ? {} : { fallbackPath: probe.fallbackPath }),
+    ...(provider === "a1111" || provider === "comfy" ? { accept: "any-2xx" as const } : {}),
+  })).status;
 }
 
 export function probeReachable(cfg: EndpointConfig, provider: Provider): Promise<boolean> {
@@ -97,9 +81,10 @@ export async function listModels(cfg: EndpointConfig, provider: Provider, timeou
   if (provider === "apple-shortcuts") return [...configured];
   const probe = providerProbe(provider);
   if (!probe) return [];
-  const res = await send(target(cfg, provider, probe), timeoutMs, probeHeaders(cfg, provider));
-  if (res.timedOut || res.error !== null || res.status < 200 || res.status >= 300) return [];
-  try { return probe.models(JSON.parse(res.text)); } catch { return []; }
+  // Ohne `fallbackPath`: die Modell-Liste fragt den Ausweichpfad nie (`ProviderProbe.fallbackPath`).
+  const headers = probeHeadersOrNull(cfg, provider);
+  if (headers === null) return [];
+  return (await probeModelList(cfg, { timeoutMs, path: probe.path, headers, extractModels: (body) => probe.models(body) })).models;
 }
 
 /** EIN Client je Zeile für den Kit-Listen-Editor (Status-Icon UND Modell-Liste). */
@@ -113,7 +98,7 @@ export function clientFor(cfg: EndpointConfig, provider: Provider, configured: r
  *  Server still bei `null`. Die Transport-Wahl folgt dem Anbieter der Zeile, nicht der URL (ein Gateway verdeckt den Host). Der Transport ist der eigene mit 5-s-Frist (`capabilityFetch`). */
 export function loadModelContext(cfg: EndpointConfig, provider: Provider): Promise<ModelContext | null> {
   if (provider !== "openai" && provider !== "ollama" && provider !== "anthropic") return Promise.resolve(null);
-  return fetchEndpointContext(cfg.url, cfg.model ?? "", cfg.apiKey, { fetch: capabilityFetch, ...(provider === "anthropic" ? { provider: "anthropic" as const } : {}) });
+  return fetchEndpointContext(cfg.url, cfg.model ?? "", cfg.apiKey, { fetch: capabilityFetch, allowInsecureHttp: cfg.allowInsecureHttp, ...(provider === "anthropic" ? { provider: "anthropic" as const } : {}) });
 }
 
 /** Modelltyp des Zeilen-Modells (Kit `fetchModelKind`: Ollama, dann LM Studio v1, dann v0; wirft nie, `unknown` = der Server sagt es nicht).
@@ -121,7 +106,11 @@ export function loadModelContext(cfg: EndpointConfig, provider: Provider): Promi
 export function loadModelKind(cfg: EndpointConfig, provider: Provider): Promise<ModelKind> {
   const model = cfg.model?.trim() ?? "";
   if ((provider !== "openai" && provider !== "ollama") || model === "") return Promise.resolve("unknown");
-  const auth = authHeaders(cfg.apiKey);
+  let auth: Record<string, string>;
+  try { auth = authHeaders(cfg.apiKey, { url: cfg.url, allowInsecureHttp: cfg.allowInsecureHttp }); } catch (e) {
+    if (e instanceof EndpointInsecureError) return Promise.resolve("unknown");
+    throw e;
+  }
   return fetchModelKind((req) => capabilityFetch({ ...req, headers: { ...auth, ...(req.headers ?? {}) } }), probeBaseUrl(cfg.url), model);
 }
 
@@ -131,7 +120,11 @@ export function loadModelKind(cfg: EndpointConfig, provider: Provider): Promise<
 export async function loadLmStudioModelKind(cfg: EndpointConfig, provider: Provider): Promise<ModelKind> {
   const model = cfg.model?.trim() ?? "";
   if (provider !== "openai" || model === "") return "unknown";
-  const auth = authHeaders(cfg.apiKey);
+  let auth: Record<string, string>;
+  try { auth = authHeaders(cfg.apiKey, { url: cfg.url, allowInsecureHttp: cfg.allowInsecureHttp }); } catch (e) {
+    if (e instanceof EndpointInsecureError) return "unknown";
+    throw e;
+  }
   const base = probeBaseUrl(cfg.url);
   for (const [path, flavor] of [["/api/v1/models", "lmstudio-v1"], ["/api/v0/models", "lmstudio-v0"]] as const) {
     try {

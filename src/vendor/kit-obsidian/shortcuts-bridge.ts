@@ -1,9 +1,13 @@
-// vendored from obsidian-kit@0.152.0, src/obsidian/shortcuts-bridge.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.159.1, src/obsidian/shortcuts-bridge.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Die einzige Brücke von einem Obsidian-Plugin zu Apples on-device-Fähigkeiten (LLM, STT, OCR,
  *  TTS, Bildgenerierung) über Kurzbefehle — auf iOS gibt es keinen anderen Weg (JS-only,
  *  Codesigning, Nachbar-App-Server werden suspendiert). One-shot, kein Streaming, sichtbarer
  *  App-Wechsel zu Kurzbefehle und zurück über einen vom Besitzer registrierten
  *  `obsidian://`-Protokoll-Handler.
+ *
+ *  **Vendorisiert ohne Aufruf ist kein Fehler** (gemessen 2026-12-13): `chat-transport` importiert den Typ `ShortcutsBridge`, deshalb zieht der Vendor-Abschluss diese Datei mit. Den
+ *  `obsidian://`-Handler meldet allein `createShortcutsBridge` an; ein Plugin, das es nicht ruft (heute rufen es audio-interface, image-to-markdown, lingotuner, llm-endpoint-manager,
+ *  local-image-generator, transmute), registriert nichts. Eine statische Zählung der Handler je Repo zählt die Kopie fälschlich mit.
  *
  *  Extraktion aus dem Spike (`fm-spike/src/main.ts`, 2026-09-27, Messwerte in
  *  `FM-Spike Messungen.md`), verallgemeinert: EIN Besitzer je Fähigkeit verbaut die Brücke einmal

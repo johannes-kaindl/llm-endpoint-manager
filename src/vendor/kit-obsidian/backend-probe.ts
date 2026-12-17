@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.152.0, src/obsidian/backend-probe.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.159.1, src/obsidian/backend-probe.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Backend-Erkennung für Obsidian: der `requestUrl`-Adapter für die pure Probe aus code-kit
  *  (`vendor/code-kit/pure/backend-probe`). Die Kopier-Kette, die hier endet, hieß in zehn
  *  Konsumenten `cachedProbe(url, model)` (Herkunft lingotuner `obsidian/http.ts`); der Adapter ist
@@ -10,7 +10,7 @@ import { createBackendProbe, type BackendProbeOptions } from "../kit/backend-pro
 import type { BackendId } from "../kit/sampling-profiles";
 import { fetchLoadedModels, probeBaseUrl, type CapabilityFetch, type LoadedModel } from "../kit/capabilities";
 import { withTimeout } from "../kit/timeout";
-import { authHeaders } from "../kit/endpoint_config";
+import { anthropicAuthHeaders, authHeaders, EndpointInsecureError } from "../kit/endpoint_config";
 import { normalizeEndpoint } from "../kit/endpoint";
 import { fetchModelContext, type ModelContext } from "../kit/model-context";
 import type { TimeoutTimers } from "../kit/timeout";
@@ -26,15 +26,21 @@ export const requestUrlCapabilityFetch: CapabilityFetch = async (req) => {
 /** Die Probe mit optionalem Schlüssel: ein Server mit Pflicht-Auth beantwortet `GET /api/v1/models` ohne
  *  `Authorization` nicht, das Backend bliebe `unknown`. Je Schlüssel eine eigene Instanz mit eigenem
  *  Zwischenspeicher, damit ein falscher Schlüssel kein gutes Ergebnis verdrängt (und umgekehrt). */
-export function createObsidianBackendProbe(opts?: BackendProbeOptions): (url: string, model: string, apiKey?: string) => Promise<BackendId | null> {
+export function createObsidianBackendProbe(opts?: BackendProbeOptions): (url: string, model: string, apiKey?: string, allowInsecureHttp?: boolean) => Promise<BackendId | null> {
   const byKey = new Map<string, ReturnType<typeof createBackendProbe>>();
-  return (url, model, apiKey) => {
+  return (url, model, apiKey, allowInsecureHttp) => {
     const key = apiKey?.trim() ?? "";
-    let probe = byKey.get(key);
+    // Ein Schlüssel geht nur über https, an diese Maschine oder mit Freigabe des Endpunkts: sonst bleibt das Backend unbekannt (null), nichts wird gesendet.
+    let auth: Record<string, string>;
+    try { auth = authHeaders(key, { url, allowInsecureHttp }); } catch (e) {
+      if (e instanceof EndpointInsecureError) return Promise.resolve(null);
+      throw e;
+    }
+    const cacheKey = `${key}\n${allowInsecureHttp === true}`;
+    let probe = byKey.get(cacheKey);
     if (!probe) {
-      const auth = authHeaders(key);
       probe = createBackendProbe(key === "" ? requestUrlCapabilityFetch : (req) => requestUrlCapabilityFetch({ ...req, headers: { ...auth, ...(req.headers ?? {}) } }), opts);
-      byKey.set(key, probe);
+      byKey.set(cacheKey, probe);
     }
     return probe(url, model);
   };
@@ -65,13 +71,20 @@ export function fetchEndpointContext(
   url: string,
   model: string,
   apiKey?: string,
-  opts?: { timers?: TimeoutTimers; timeoutMs?: number; fetch?: CapabilityFetch; provider?: "anthropic" | undefined },
+  opts?: { timers?: TimeoutTimers; timeoutMs?: number; fetch?: CapabilityFetch; provider?: "anthropic" | undefined; allowInsecureHttp?: boolean },
 ): Promise<ModelContext | null> {
   const base = opts?.fetch ?? requestUrlCapabilityFetch;
   const key = apiKey?.trim() ?? "";
-  const auth: Record<string, string> = opts?.provider === "anthropic"
-    ? { ...(key !== "" ? { "x-api-key": key } : {}), "anthropic-dangerous-direct-browser-access": "true" }
-    : authHeaders(apiKey);
+  const target = { url, allowInsecureHttp: opts?.allowInsecureHttp };
+  let auth: Record<string, string>;
+  try {
+    auth = opts?.provider === "anthropic"
+      ? { ...anthropicAuthHeaders(key, target), "anthropic-dangerous-direct-browser-access": "true" }
+      : authHeaders(apiKey, target);
+  } catch (e) {
+    if (e instanceof EndpointInsecureError) return Promise.resolve(null);
+    throw e;
+  }
   return fetchModelContext(
     (req) => base({ ...req, headers: { ...auth, ...(req.headers ?? {}) } }),
     normalizeEndpoint(url),
@@ -90,10 +103,14 @@ export function fetchEndpointContext(
 export async function fetchLoadedModelsAt(
   url: string,
   apiKey?: string,
-  opts?: { timers?: TimeoutTimers; timeoutMs?: number; fetch?: CapabilityFetch },
+  opts?: { timers?: TimeoutTimers; timeoutMs?: number; fetch?: CapabilityFetch; allowInsecureHttp?: boolean },
 ): Promise<LoadedModel[] | null> {
   const base = opts?.fetch ?? requestUrlCapabilityFetch;
-  const auth = authHeaders(apiKey);
+  let auth: Record<string, string>;
+  try { auth = authHeaders(apiKey, { url, allowInsecureHttp: opts?.allowInsecureHttp }); } catch (e) {
+    if (e instanceof EndpointInsecureError) return null;
+    throw e;
+  }
   try {
     const r = await withTimeout(
       fetchLoadedModels((req) => base({ ...req, headers: { ...auth, ...(req.headers ?? {}) } }), probeBaseUrl(normalizeEndpoint(url))),

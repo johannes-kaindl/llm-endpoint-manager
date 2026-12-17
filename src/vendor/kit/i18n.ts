@@ -1,4 +1,4 @@
-// vendored from code-kit@0.124.0, src/ts/pure/i18n.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.129.1, src/ts/pure/i18n.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // i18n-Engine (EN/DE) — pure (kein obsidian-/DOM-Import, PROF-OBS-03/04).
 // Implementiert PROF-OBS-07 (_docs/docs/obsidian-i18n.md). Die Strings sind plugin-eigen
 // und werden via defineStrings() injiziert; die Sprach-Detektion lebt in der obsidian-Schicht
@@ -16,6 +16,20 @@ export function pickLang(raw?: string | null): Lang {
 
 export function setLang(lang: Lang): void { currentLang = lang; }
 export function getLang(): Lang { return currentLang; }
+
+/** Runs `work` with the language set to `lang` and puts the former language back, also when `work` throws; returns what `work` returns.
+ *  For SYNCHRONOUS work only: the language is one value for the whole plugin, so an `await` inside `work` would let other code read the
+ *  switched language, and the language is already back when the promise settles. Origin (Welle 48, A14): `inEnglish` of the CLI of
+ *  hypertext-exporter and three-d-codeblocks (machine answers are English whatever the interface language is). */
+export function withLang<T>(lang: Lang, work: () => T): T {
+  const before = currentLang;
+  currentLang = lang;
+  try {
+    return work();
+  } finally {
+    currentLang = before;
+  }
+}
 
 /** Registriert die Plugin-eigenen UI-Strings. Einmalig vor dem ersten t() (typisch im onload).
  *  EN ist kanonisch und universeller Fallback. */

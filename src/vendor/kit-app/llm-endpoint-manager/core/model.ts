@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.152.0, src/apps/llm-endpoint-manager/core/model.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.159.1, src/apps/llm-endpoint-manager/core/model.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { arrayThen, validateSettings } from "../../../kit/settings_schema";
 import { isRecord } from "../../../kit/is-record";
 import type { EndpointConfig } from "../../../kit/endpoint_config";
@@ -172,6 +172,8 @@ export function normalizeEndpointEntry(raw: unknown, mint: () => string): Manage
   };
   if (model) out.model = model;
   if (secretId) out.secretId = secretId;
+  // Nur das wörtliche `true` bleibt: „1“, „yes“ oder ein String öffnet den Schlüsselweg nicht.
+  if (r.allowInsecureHttp === true) out.allowInsecureHttp = true;
   const backend = backendOf(r.backend);
   if (backend) out.backend = backend;
   const models = modelsOf(r.models);
