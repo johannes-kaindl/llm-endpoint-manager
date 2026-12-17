@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.16.0] — 2026-12-17
+
 ### Security
 
 - The endpoint key is only sent over https, to this device, or when the endpoint is allowed in the LLM Endpoint Manager (Allow unencrypted in the home network). An endpoint at a plain-http home network address no longer receives its key until you switch that on for it; the permission lapses when the endpoint's address moves to another host.
