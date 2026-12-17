@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.159.1, src/apps/llm-endpoint-manager/obsidian/controller.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.159.2, src/apps/llm-endpoint-manager/obsidian/controller.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { Notice, type App, type Plugin } from "obsidian";
 import { t } from "../../../kit/i18n";
 import { isRecord } from "../../../kit/is-record";

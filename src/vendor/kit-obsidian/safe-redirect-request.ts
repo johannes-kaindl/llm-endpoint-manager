@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.159.1, src/obsidian/safe-redirect-request.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.159.2, src/obsidian/safe-redirect-request.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /**
  * `createSafeRedirectRequest` (Welle 48, Task „Token-Kopf bei Weiterleitung auf fremden Ursprung in requestWithTimeout abfangen“): ein Ersatz für
  * `requestUrl`, der eine Weiterleitung auf einen anderen Ursprung nicht mit den Zugangs-Kopfzeilen mitgeht. Er hängt am Port `request` von
@@ -130,6 +130,14 @@ function trustedRoots(): string[] | undefined {
   try { return [...tls.getCACertificates("default"), ...tls.getCACertificates("system")]; } catch { return undefined; }
 }
 
+/** Die Länge des Körpers in Bytes als Kopfzeile. Node sendet einen Körper ohne `Content-Length` mit `Transfer-Encoding: chunked`; viele WebDAV-Server (Radicale, Apache-Module, WSGI) lesen ihn dann als leer und
+ *  antworten mit einem leeren Ergebnis statt mit einem Fehler (gemessen 2026-12-17: REPORT calendar-query gegen Radicale, chunked 0 Treffer, mit Länge 6). `requestUrl` im Browser setzt die Länge selbst. */
+export function withContentLength(headers: Record<string, string>, body: string | ArrayBuffer | undefined): Record<string, string> {
+  if (body === undefined || !lacks(headers, "content-length")) return headers;
+  const bytes = typeof body === "string" ? new TextEncoder().encode(body).byteLength : body.byteLength;
+  return { ...headers, "Content-Length": String(bytes) };
+}
+
 /** Node `http`/`https` ohne eigenes Folgen von Weiterleitungen; `null` ohne Node. */
 function nodeTransport(timeoutMs: number): RawTransport | null {
   const http = desktopRequire<NodeHttpModule>("http");
@@ -141,7 +149,7 @@ function nodeTransport(timeoutMs: number): RawTransport | null {
     new Promise<RawResponse>((resolve, reject) => {
       const secure = new URL(req.url).protocol === "https:";
       const lib = secure ? https : http;
-      const out = lib.request(req.url, { method: req.method, headers: req.headers, timeout: timeoutMs, ...(secure ? { agent } : {}) }, (res) => {
+      const out = lib.request(req.url, { method: req.method, headers: withContentLength(req.headers, req.body), timeout: timeoutMs, ...(secure ? { agent } : {}) }, (res) => {
         const chunks: Uint8Array[] = [];
         res.on("data", (c) => chunks.push(c));
         res.on("error", reject);
