@@ -1,14 +1,14 @@
 # AGENTS.md
 
-Orientierung für KI-Agenten (Claude Code, Codex, …) und Mitwirkende an diesem Repository. Workspace-weite Standards (comply-or-explain): siehe [`../../workspace/_docs/CONVENTIONS.md`](../../workspace/_docs/CONVENTIONS.md) (maintainer-lokal, nicht Teil dieses Repos — ignorieren, falls im Klon nicht vorhanden).
+Orientierung für KI-Agenten (Claude Code, Codex, …) und Mitwirkende an diesem Repository. Workspace-weite Standards (comply-or-explain): siehe [`../../../workspace/_docs/CONVENTIONS.md`](../../../workspace/_docs/CONVENTIONS.md) (maintainer-lokal, nicht Teil dieses Repos — ignorieren, falls im Klon nicht vorhanden).
 
 **Profil:** `ts-node` · `obsidian-plugin`.
 
-Stand und Verlauf: `CHANGELOG.md`. Befehle am Obsidian-CLI gebaut und bewiesen (55/55), ungetaggt; Release liegt beim Dach. Für neue Vorhaben gilt: erst Kit-first-Sondierung (`../AGENTS.md` + `../REGISTRY.md`), dann `superpowers:brainstorming` → Spec → Plan → TDD.
+Stand und Verlauf: `CHANGELOG.md`. Befehle am Obsidian-CLI gebaut und bewiesen (55/55), ungetaggt; Release liegt beim Dach. Für neue Vorhaben gilt: erst Kit-first-Sondierung (`../../AGENTS.md` + `../../REGISTRY.md`), dann `superpowers:brainstorming` → Spec → Plan → TDD.
 
 ## Project character
 
-**Projekt:** `llm-endpoint-manager` — Obsidian-Plugin, das LLM-Endpunkte (URL, Wire-Format, Fähigkeiten, Default-Modell) zentral verwaltet, API-Tokens ausschließlich im Obsidian-Schlüsselbund hält und beides über `app.plugins.plugins["llm-endpoint-manager"].api` an Nachbar-Plugins gibt. Besitzt: Endpunkte, Tokens, Modell-Listen, Erreichbarkeit. Kennt nicht: Prompts, Rollen, Anfragen (Dach-AGENTS.md § Zuständigkeits-Zuschnitt). Spec: `../docs/superpowers/specs/2026-09-12-llm-endpoint-manager-design.md`. Floor: Obsidian 1.15.1. Autor: Johannes Kaindl.
+**Projekt:** `llm-endpoint-manager` — Obsidian-Plugin, das LLM-Endpunkte (URL, Wire-Format, Fähigkeiten, Default-Modell) zentral verwaltet, API-Tokens ausschließlich im Obsidian-Schlüsselbund hält und beides über `app.plugins.plugins["llm-endpoint-manager"].api` an Nachbar-Plugins gibt. Besitzt: Endpunkte, Tokens, Modell-Listen, Erreichbarkeit. Kennt nicht: Prompts, Rollen, Anfragen (Dach-AGENTS.md § Zuständigkeits-Zuschnitt). Spec: `../../docs/superpowers/specs/2026-09-12-llm-endpoint-manager-design.md`. Floor: Obsidian 1.15.1. Autor: Johannes Kaindl.
 
 **Nie Klartext:** `data.json` trägt nie ein Token. `ManagedEndpoint.apiKey` ist im gespeicherten Zustand immer leer; der Sanitizer entfernt es. Ohne Schlüsselbund ist das Token-Feld gesperrt.
 
@@ -34,7 +34,7 @@ tests/vendor/kit/         vendorter Obsidian-Mock und kit-css (verbatim)
 
 - `npm run gate` — lint + typecheck + typecheck:test + typecheck:scripts + test + check:pure + build; Pflicht vor jedem Commit.
 - `npm run deploy` — Build + Kopie nach `$OBSIDIAN_PLUGIN_DIR` (Staging-Vault-Plugin-Ordner).
-- `sh tools/sync-kit.sh` — Re-Vendoring aus `obsidian-kit` und `code-kit`; Pins und Modullisten stehen in `tools/kit-sync.json` (Werkzeug `../tools/kit-sync/`), Kontrolle mit `--check`.
+- `sh tools/sync-kit.sh` — Re-Vendoring aus `obsidian-kit` und `code-kit`; Pins und Modullisten stehen in `tools/kit-sync.json` (Werkzeug `../../tools/kit-sync/`), Kontrolle mit `--check`.
 
 ## Conventions
 
