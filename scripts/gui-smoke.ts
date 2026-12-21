@@ -26,10 +26,10 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { cwd } from "node:process";
 
-import { Cdp, attachTo, beimAbbruch, bereiteInstanzVor, clickReal, istAbgebrochen, pollUntil, requireVisible, schliesseEinstellungen } from "../../../tools/obsidian-cdp/cdp.js";
-import { startLlmStub, type LlmStub } from "../../../tools/obsidian-cdp/llm-stub.js";
-import { createBilanz, parseArgs, runDriver } from "../../../tools/obsidian-cdp/bilanz.js";
-import { buildVault, requireEigenerBuild, stagingVaultDir } from "../../../tools/obsidian-cdp/vault.js";
+import { Cdp, attachTo, beimAbbruch, bereiteInstanzVor, clickReal, istAbgebrochen, pollUntil, requireVisible, schliesseEinstellungen } from "../../tools/obsidian-cdp/cdp.js";
+import { startLlmStub, type LlmStub } from "../../tools/obsidian-cdp/llm-stub.js";
+import { createBilanz, parseArgs, runDriver } from "../../tools/obsidian-cdp/bilanz.js";
+import { buildVault, requireEigenerBuild, stagingVaultDir } from "../../tools/obsidian-cdp/vault.js";
 
 const REPO_NAME = "llm-endpoint-manager";
 const PLUGIN_ID = "llm-endpoint-manager";

@@ -27,10 +27,10 @@
 
 import { argv, cwd, exit } from "node:process";
 
-import { Cdp, attachTo, bereiteInstanzVor, requireUntil, requireVisible } from "../../../tools/obsidian-cdp/cdp.js";
-import { startLlmStub, type LlmStub } from "../../../tools/obsidian-cdp/llm-stub.js";
-import { capture, setWindowSize, writeShot, type Rect } from "../../../tools/obsidian-cdp/shot.js";
-import { buildVault, stagingVaultDir } from "../../../tools/obsidian-cdp/vault.js";
+import { Cdp, attachTo, bereiteInstanzVor, requireUntil, requireVisible } from "../../tools/obsidian-cdp/cdp.js";
+import { startLlmStub, type LlmStub } from "../../tools/obsidian-cdp/llm-stub.js";
+import { capture, setWindowSize, writeShot, type Rect } from "../../tools/obsidian-cdp/shot.js";
+import { buildVault, stagingVaultDir } from "../../tools/obsidian-cdp/vault.js";
 
 const PLUGIN_ID = "llm-endpoint-manager";
 const REPO_NAME = "llm-endpoint-manager";
