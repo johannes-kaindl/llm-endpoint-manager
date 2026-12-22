@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.160.0, src/obsidian/safe-redirect-request.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.161.0, src/obsidian/safe-redirect-request.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /**
  * `createSafeRedirectRequest` (Welle 48, Task „Token-Kopf bei Weiterleitung auf fremden Ursprung in requestWithTimeout abfangen“): ein Ersatz für
  * `requestUrl`, der eine Weiterleitung auf einen anderen Ursprung nicht mit den Zugangs-Kopfzeilen mitgeht. Er hängt am Port `request` von

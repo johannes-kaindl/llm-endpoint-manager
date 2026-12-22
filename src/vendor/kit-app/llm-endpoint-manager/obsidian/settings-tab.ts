@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.160.0, src/apps/llm-endpoint-manager/obsidian/settings-tab.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.161.0, src/apps/llm-endpoint-manager/obsidian/settings-tab.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Einstellungen, deklarativ: `getSettingDefinitions()` gibt die Seite der Kit-Übersicht (`settings-overview`) zurück, Hilfe-Zeile zuerst (UI-STANDARD § 8), die Überschriften sind die festen Bereichsnamen des Kits.
 // Zuordnung: Endpunkte, Modelle und API-Tokens → Verbindung (alles, was den Zugang zu den Servern ausmacht); „Plugins, die diese Endpunkte nutzen“ (Protokoll der letzten Aufrufer, rein lesend) → Erweitert (Diagnose).
 // Vier Zeilen liegen unter der Schwelle von 20: eine Seite mit zwei Abschnitten, keine Unterseiten. Alle Zeilen sind `render`-Hatches; jede Änderung ihres Zustands zeichnet über `refreshUi()` (`refreshSettingsTab`) neu.
@@ -20,7 +20,7 @@ import { embeddingVerdict, modelKindAskable } from "../core/embedding-check";
 import { CAPABILITIES, PROVIDERS, DEFAULT_SHORTCUT_NAME, DEFAULT_SHORTCUT_TIMEOUT_MS, labelFromUrl, newId, withProvider, type ManagedEndpoint, type Provider } from "../core/model";
 import { modelRows, setModelMeta, type ModelRow } from "../core/model-rows";
 import { PRESETS, capabilitiesForProvider } from "../core/provider";
-import { firstActiveUrl, materialize } from "../core/reachability";
+import { firstActiveUrl, materialize, standsInBlocked } from "../core/reachability";
 import { dropStaleInsecureOptIn } from "../core/list-ops";
 import { capabilityFetch, loadModelContext, loadModelKind } from "./http";
 import type { ModelContext } from "../../../kit/model-context";
@@ -134,6 +134,7 @@ export class LlmEndpointManagerSettingTab extends PluginSettingTab {
         capabilities: preset ? [...preset.capabilities] : ["chat"], enabled: true };
       if (preset?.transport) out.transport = preset.transport;
       if (preset?.backend) out.backend = preset.backend;
+      if (preset?.neverFallback) out.neverFallback = true;
       if (preset?.shortcut) out.shortcut = { ...preset.shortcut };
       if (preset?.models) out.models = preset.models.map((m) => ({ ...m }));
       return out;
@@ -267,7 +268,7 @@ export class LlmEndpointManagerSettingTab extends PluginSettingTab {
         tg.toggleEl.setAttribute("aria-label", t(`cap.${c}`));
         tg.onChange((on) => { void save((e) => {
           e.capabilities = on ? [...new Set([...e.capabilities, c])] : e.capabilities.filter((x) => x !== c);
-        }).then(() => { this.syncCapWarning(host, cfg.id); this.syncEmbeddingNote(host, cfg.id); }); });
+        }).then(() => { this.syncCapWarning(host, cfg.id); this.syncEmbeddingNote(host, cfg.id); this.syncFallbackNotes(); }); });
       });
       const toggleEl = caps.controlEl.lastElementChild;
       if (toggleEl && toggleEl !== unit) unit.appendChild(toggleEl);
@@ -278,6 +279,12 @@ export class LlmEndpointManagerSettingTab extends PluginSettingTab {
       tg.toggleEl.setAttribute("aria-label", t("row.enabled"));
       tg.onChange((on) => { void save((e) => { e.enabled = on; }); });
     });
+    new Setting(host).setName(t("row.neverFallback")).setDesc(t("row.neverFallbackDesc")).addToggle((tg) => {
+      tg.setValue(cfg.neverFallback === true);
+      tg.toggleEl.setAttribute("aria-label", t("row.neverFallback"));
+      tg.onChange((on) => { void save((e) => { if (on) e.neverFallback = true; else delete e.neverFallback; }).then(() => this.syncFallbackNotes()); });
+    });
+    host.createDiv({ cls: "lem-row-note lem-row-fallback" }).setAttribute("data-for", cfg.id);
     // Nur wo ein Schlüssel gesendet würde und die Adresse ungesichert zu einem fremden Rechner geht (http, nicht diese Maschine).
     if (cfg.secretId && cfg.provider !== "apple-shortcuts" && needsInsecureHttpOptIn(cfg.url)) {
       new Setting(host).setName(t("row.insecure")).setDesc(t("row.insecureDesc")).addToggle((tg) => {
@@ -292,6 +299,7 @@ export class LlmEndpointManagerSettingTab extends PluginSettingTab {
     const warn = host.createDiv({ cls: "lem-row-warn" });
     warn.setAttribute("data-for", cfg.id);
     this.syncCapWarning(host, cfg.id);
+    this.syncFallbackNote(host, cfg.id);
     const embed = host.createDiv({ cls: "lem-row-embed" });
     embed.setAttribute("data-for", cfg.id);
     this.syncEmbeddingNote(host, cfg.id);
@@ -350,7 +358,26 @@ export class LlmEndpointManagerSettingTab extends PluginSettingTab {
     // an einer Klasse — Filterung nach data-for deshalb hier in JS, nicht im Selektor.
     const warn = Array.from(host.querySelectorAll<HTMLElement>(".lem-row-warn")).find((w) => w.getAttribute("data-for") === id);
     if (!warn) return;
-    warn.setText(e && e.capabilities.length === 0 ? t("row.noCapability") : "");
+    const imageChat = e !== undefined && (e.provider === "a1111" || e.provider === "comfy") && e.capabilities.includes("chat");
+    warn.setText(e && e.capabilities.length === 0 ? t("row.noCapability") : imageChat ? t("row.imageChat") : "");
+  }
+
+  /** Unter einem gesperrten Endpunkt steht, ob er trotzdem noch von selbst benutzt wird (er ist für eine Fähigkeit der erste) — sonst hielte man den Haken
+   *  für ein Verbot. */
+  private syncFallbackNote(host: HTMLElement, id: string): void {
+    const note = Array.from(host.querySelectorAll<HTMLElement>(".lem-row-fallback")).find((w) => w.getAttribute("data-for") === id);
+    if (!note) return;
+    const eps = this.ctl.settings.endpoints;
+    const index = eps.findIndex((x) => x.id === id);
+    const e = eps[index];
+    if (!e || e.neverFallback !== true) { note.setText(""); return; }
+    const still = e.capabilities.filter((c) => !standsInBlocked(eps, index, c));
+    note.setText(still.length > 0 ? t("row.fallbackStillUsed", still.map((c) => t(`cap.${c}`)).join(", ")) : t("row.fallbackNever"));
+  }
+
+  /** Ob ein Endpunkt der erste ist, hängt an den Zeilen darüber: nach einer Änderung an einer Zeile alle Hinweise neu. */
+  private syncFallbackNotes(): void {
+    for (const e of this.ctl.settings.endpoints) this.syncFallbackNote(this.containerEl, e.id);
   }
 
   /** Hinweis unter den Fähigkeiten, wenn `embedding` an einem Modell hängt, das der Server als Chat-Modell nennt (rot), oder wenn sich

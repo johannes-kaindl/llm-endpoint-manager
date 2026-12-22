@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.160.0, src/apps/llm-endpoint-manager/core/provider.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.161.0, src/apps/llm-endpoint-manager/core/provider.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { extractModelIds } from "../../../kit/endpoint_diagnostics";
 import type { ApiModelInfo } from "../../../kit/endpoint-source";
 import type { BackendId } from "../../../kit/sampling-profiles";
@@ -55,6 +55,8 @@ export interface ProviderPreset {
   shortcut?: ShortcutTransportConfig;
   /** Das Backend, das der Eintrag trägt (Anthropic: der Manager sagt es, die Plugins brauchen es für das Sampling-Profil). */
   backend?: BackendId;
+  /** „Springt nie ein“ vorgewählt (externer Dienst, Entscheidung Johannes 2026-12-11). */
+  neverFallback?: boolean;
   /** Ein Satz, der im Tooltip der Vorlage steht, wo ein Plugin-Zusammenhang erklärt werden muss (Claude: welche Plugins schon können). */
   hintKey?: string;
 }
@@ -71,7 +73,7 @@ export const PRESETS: readonly ProviderPreset[] = [
   },
   {
     label: "Anthropic (Claude API)", labelKey: "preset.anthropic", hintKey: "preset.anthropic.hint", url: ANTHROPIC_URL, provider: "anthropic", capabilities: ["chat", "vision"],
-    transport: "anthropic", backend: "anthropic",
+    transport: "anthropic", backend: "anthropic", neverFallback: true,
   },
 ];
 

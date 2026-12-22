@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.160.0, src/obsidian/external-settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.161.0, src/obsidian/external-settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /**
  * Neu einlesen, wenn `data.json` von außen geschrieben wurde (Obsidian Sync vom anderen Gerät). Ohne das schreibt der nächste `saveData`
  * den alten Stand aus dem Speicher darüber.

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.160.0, src/obsidian/folder-suggest.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.161.0, src/obsidian/folder-suggest.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { AbstractInputSuggest, type App, type TFolder } from "obsidian";
 import { canonVaultDir } from "../kit/vault-path";
 

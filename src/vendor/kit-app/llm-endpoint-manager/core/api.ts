@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.160.0, src/apps/llm-endpoint-manager/core/api.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.161.0, src/apps/llm-endpoint-manager/core/api.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { createSignal } from "../../../kit/typed-emitter";
 import { createModelListCache } from "../../../kit/model-list-cache";
 import { redactKeys } from "../../../kit/redact";
@@ -51,6 +51,7 @@ function toApiEndpoint(e: ManagedEndpoint, secrets: SecretStore): ApiEndpoint {
   if (e.transport) out.transport = e.transport;
   if (e.shortcut) out.shortcut = e.shortcut;
   if (e.allowInsecureHttp === true) out.allowInsecureHttp = true;
+  if (e.neverFallback === true) out.neverFallback = true;
   return out;
 }
 
@@ -88,7 +89,7 @@ export function createManagerApi(deps: ApiDeps): ManagerApiHandle {
     get(id) { const e = find(id); return e ? toApiEndpoint(e, deps.secrets) : null; },
     async resolve(capability, opts) {
       record(opts?.caller, capability);
-      const r = await resolveFirst(deps.settings().endpoints, capability, reachability, safeProbe, token, opts?.transports);
+      const r = await resolveFirst(deps.settings().endpoints, capability, reachability, safeProbe, token, opts?.transports, opts?.substitute);
       return "error" in r ? r : toResolved(r);
     },
     async materialize(id, opts?: MaterializeOpts) {

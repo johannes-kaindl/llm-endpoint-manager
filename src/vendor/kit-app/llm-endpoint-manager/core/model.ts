@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.160.0, src/apps/llm-endpoint-manager/core/model.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.161.0, src/apps/llm-endpoint-manager/core/model.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { arrayThen, validateSettings } from "../../../kit/settings_schema";
 import { isRecord } from "../../../kit/is-record";
 import type { EndpointConfig } from "../../../kit/endpoint_config";
@@ -38,6 +38,9 @@ export interface ManagedEndpoint extends EndpointConfig {
    *  `shortcut` ist nur bei `transport: "shortcuts"` gesetzt. */
   transport?: EndpointTransport;
   shortcut?: ShortcutTransportConfig;
+  /** „Springt nie ein“ (Entscheidung Johannes 2026-12-11, Datenschutz): der Eintrag wird nie als Ersatz für einen Eintrag darüber gewählt
+   *  (Regel `standsInBlocked` in reachability.ts). Fehlt = nein. */
+  neverFallback?: boolean;
 }
 
 /** `url` ist bei `EndpointConfig` Pflicht, obwohl ein Kurzbefehl-Endpunkt kein HTTP-Ziel hat —
@@ -120,6 +123,8 @@ function transportOf(raw: unknown): EndpointTransport | undefined {
  *  für ältere Plugins unsichtbar bleibt). Beim Wechsel zu einem anderen Anbieter fallen beide wieder weg, aber nur, wo sie
  *  von `anthropic` stammen. */
 export function withProvider(e: ManagedEndpoint, provider: Provider): void {
+  // Wer eine Zeile auf den Cloud-Anbieter umstellt, bekommt „springt nie ein“ vorgewählt; nur beim Wechsel, sonst käme ein abgewählter Haken zurück.
+  if (provider === "anthropic" && e.provider !== "anthropic") e.neverFallback = true;
   e.provider = provider;
   if (provider === "anthropic") {
     e.transport = "anthropic";
@@ -174,6 +179,7 @@ export function normalizeEndpointEntry(raw: unknown, mint: () => string): Manage
   if (secretId) out.secretId = secretId;
   // Nur das wörtliche `true` bleibt: „1“, „yes“ oder ein String öffnet den Schlüsselweg nicht.
   if (r.allowInsecureHttp === true) out.allowInsecureHttp = true;
+  if (r.neverFallback === true) out.neverFallback = true;
   const backend = backendOf(r.backend);
   if (backend) out.backend = backend;
   const models = modelsOf(r.models);

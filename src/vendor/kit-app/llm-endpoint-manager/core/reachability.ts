@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.160.0, src/apps/llm-endpoint-manager/core/reachability.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.161.0, src/apps/llm-endpoint-manager/core/reachability.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { normalizeEndpoint } from "../../../kit/endpoint";
 import type { EndpointConfig } from "../../../kit/endpoint_config";
 import type { Capability, EndpointTransport, ManagedEndpoint } from "./model";
@@ -66,6 +66,13 @@ export function materializable(ep: ManagedEndpoint, transports?: EndpointTranspo
   return (transports ?? ["http", "shortcuts"]).includes(ep.transport ?? "http");
 }
 
+/** Darf der Eintrag an Stelle `index` die Fähigkeit NICHT von selbst bekommen? Ein Eintrag mit `neverFallback` springt nie ein: er zählt nur, wenn
+ *  kein Eintrag über ihm dieselbe Fähigkeit trägt. Ob der darüber eingeschaltet, erreichbar, mit Token oder für den Aufrufer sichtbar ist, spielt
+ *  keine Rolle — sonst schickte ein Aus oder ein fehlendes Token Vault-Inhalte doch an ihn. Die ausdrückliche Wahl (`materialize`) ist kein Einspringen. */
+export function standsInBlocked(eps: ManagedEndpoint[], index: number, cap: Capability): boolean {
+  return eps[index]?.neverFallback === true && eps.slice(0, index).some((e) => e.capabilities.includes(cap));
+}
+
 /** Erster erreichbarer, aktivierter Eintrag mit der Fähigkeit, in Listenreihenfolge. Einträge mit
  *  fehlendem Token werden still übersprungen (kein Fehler — der Manager zeigt sie im Tab an). */
 /** `resolve()` des öffentlichen Vertrags kennt kein `transports`-Opt-in (anders als `list()`) —
@@ -80,9 +87,12 @@ export async function resolveFirst(
   probe: (m: Materialized) => Promise<boolean>,
   token: (secretId: string) => string | null,
   transports?: EndpointTransport[],
+  substitute?: boolean,
 ): Promise<Materialized | { error: "no-endpoint"; message: string }> {
-  for (const ep of eps) {
-    if (!ep.enabled || !ep.capabilities.includes(cap) || !autoResolvable(ep, transports)) continue;
+  for (const [i, ep] of eps.entries()) {
+    if (!ep.enabled || !ep.capabilities.includes(cap) || !autoResolvable(ep, transports) || standsInBlocked(eps, i, cap)) continue;
+    // Ersatz für eine Wahl: ein Eintrag mit `neverFallback` zählt an keinem Platz.
+    if (substitute && ep.neverFallback === true) continue;
     const m = materialize(ep, token);
     if ("error" in m) continue;
     let reachable = cache.get(ep.url);
@@ -104,8 +114,8 @@ export function firstActive(
   token: (secretId: string) => string | null,
   transports?: EndpointTransport[],
 ): ManagedEndpoint | null {
-  for (const ep of eps) {
-    if (!ep.enabled || !ep.capabilities.includes(cap) || !autoResolvable(ep, transports)) continue;
+  for (const [i, ep] of eps.entries()) {
+    if (!ep.enabled || !ep.capabilities.includes(cap) || !autoResolvable(ep, transports) || standsInBlocked(eps, i, cap)) continue;
     if ("error" in materialize(ep, token)) continue;
     if (known(normalizeEndpoint(ep.url)) === true) return ep;
   }

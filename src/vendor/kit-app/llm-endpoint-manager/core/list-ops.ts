@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.160.0, src/apps/llm-endpoint-manager/core/list-ops.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.161.0, src/apps/llm-endpoint-manager/core/list-ops.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { normalizeEndpoint } from "../../../kit/endpoint";
 import type { EndpointConfig } from "../../../kit/endpoint_config";
 import type { ImportResult } from "./api-types";
@@ -81,6 +81,8 @@ export function importEndpoints(
     const entry: ManagedEndpoint = { id, label: labelFromUrl(url), url: key, provider: "openai", capabilities: [cap], enabled: true };
     const model = raw.model?.trim();
     if (model) entry.model = model;
+    // Ein importierter Cloud-Zugang bekommt „springt nie ein“ vorgewählt wie ein von Hand angelegter.
+    if (/^(https?:\/\/)?api\.anthropic\.com(\/|:|$)/i.test(key)) entry.neverFallback = true;
     if (token) { const sid = secretIdOf(id); secrets.push({ secretId: sid, value: token }); entry.secretId = sid; }
     endpoints.push(entry);
     result.added.push(entry.label);

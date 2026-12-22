@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.160.0, src/apps/llm-endpoint-manager/css.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.161.0, src/apps/llm-endpoint-manager/css.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Das Stylesheet des Managers (Präfix `lem-` plus die Zusatzzeile `okit-ep-extra` der Endpunkt-Liste): nur Theme-Variablen, kein `!important`, kein `:has()`. Das Plugin setzt `styles.css` aus `ENDPOINT_LIST_CSS` und dieser Konstante zusammen (Store-Artefakt). */
 export const LLM_ENDPOINT_MANAGER_CSS = `/* Zusatzzeile je Endpunkt (Label, Protokoll, Fähigkeiten, aktiv) — okit-ep-extra kommt aus dem Kit. */
 .okit-ep-extra .setting-item { border: none; padding: 4px 0; }
@@ -18,7 +18,7 @@ export const LLM_ENDPOINT_MANAGER_CSS = `/* Zusatzzeile je Endpunkt (Label, Prot
 .okit-ep-extra .setting-item.lem-cap-row .setting-item-info { flex: 1 1 100%; text-align: left; }
 .okit-ep-extra .setting-item.lem-cap-row .setting-item-control { flex-wrap: wrap; justify-content: flex-start; }
 .lem-row-warn { flex: 0 0 100%; font-size: var(--font-ui-small); color: var(--text-warning); }
-.lem-row-warn:empty { display: none; }
+.lem-row-warn:empty, .lem-row-note:empty { display: none; }
 /* Hinweis zu embedding an einem Modell: Chat-Modell laut Server rot, nicht prüfbar gelb. */
 .lem-row-embed { flex: 0 0 100%; font-size: var(--font-ui-small); color: var(--text-warning); }
 .lem-row-embed.is-mismatch { color: var(--text-error); }
