@@ -13,6 +13,7 @@ Sprechen mehrere Plugins in deinem Vault mit Sprachmodellen, fragt normalerweise
 ## Features
 
 - **Eine Endpunkt-Liste für alle Plugins** — URL, Protokoll (OpenAI-kompatibel, Ollama, Automatic1111, ComfyUI), Fähigkeiten (`chat`, `embedding`, `vision`, `image`), Standardmodell und ein Schalter je Endpunkt. Die Reihenfolge ist die Priorität: ein Plugin bekommt den ersten aktiven, erreichbaren Endpunkt, der kann, was es braucht.
+- **Ein Cloud-Dienst springt nicht ein** — ein Endpunkt mit **Springt nie ein** wird nie als Ersatz für einen darüber benutzt. So wandern Vault-Inhalte nicht an einen externen Dienst, nur weil dein eigener Server aus ist. Neue Claude-Endpunkte haben den Haken.
 - **Tokens im Schlüsselbund, nie in deinen Notizen** — das Token-Feld schreibt direkt in den Obsidian-Schlüsselbund. Ohne funktionierenden Schlüsselbund ist das Feld gesperrt und sagt warum; Endpunkte ohne Token funktionieren weiter.
 - **Erreichbarkeit live** — jede Zeile zeigt einen Status-Indikator und beim Darüberfahren den Grund (Verbindung abgelehnt, Host nicht gefunden, Zeitüberschreitung, „antwortet, aber nicht wie eine Modell-API", Token abgelehnt). „Verbindungen prüfen“ testet alle Zeilen neu. Eine erreichbare Zeile mit Modell zeigt außerdem die Kontextlänge des Modells („Kontext: geladen N · max M Token“), wenn der Server sie nennt (beim Claude-Endpunkt: „Kontext: max N Token“, gelesen aus der Modellliste der Anthropic-API).
 - **Modelltabelle** — je Endpunkt jedes Modell, das der Server meldet, plus die bereits konfigurierten. Setze die **Familie** eines Modells (aus dem Namen wird ein Vorschlag gemacht) und markiere es als **andere Schreibweise** einer zweiten Modell-ID, damit Plugins die ID senden, die du willst.
@@ -69,6 +70,8 @@ Das Plugin ergänzt nichts in der Befehlspalette und hat kein Ribbon-Icon; alles
 | Protokoll | Wire-Format: OpenAI-kompatibel, Ollama, Automatic1111 (Bild), ComfyUI (Bild), Apple Intelligence (auf dem Gerät), Anthropic (Claude API). | OpenAI-kompatibel |
 | Fähigkeiten | `chat`, `embedding`, `vision`, `image` — wozu der Endpunkt taugt. | `chat` (Presets setzen mehr) |
 | Aktiv | Deaktivierte Endpunkte bekommt nie ein Plugin. | an |
+| Springt nie ein | Der Endpunkt wird nicht als Ersatz für einen darüber mit derselben Fähigkeit benutzt, egal ob der nicht antwortet, ausgeschaltet ist oder ohne Token dasteht. Er wird weiter benutzt, wenn er für eine Fähigkeit der erste in der Liste ist oder du ihn in einem Plugin wählst. | aus; an bei neuen Claude-Endpunkten (vorhandene bleiben, wie sie sind) |
+| Unverschlüsselt im Heimnetz erlauben | Erscheint, wenn die Zeile ein Token und eine `http`-Adresse zu einem anderen Gerät hat. Ohne den Schalter wird das Token dorthin nicht gesendet. Wer im Netz mitliest, kann ein so gesendetes Token lesen, deshalb nur für einen Server im eigenen Heimnetz einschalten. | aus |
 | API-Token | Im Obsidian-Schlüsselbund, nie in `data.json`. | keins |
 | Standardmodell | Hinweis, den Plugins nutzen dürfen; jedes Plugin entscheidet selbst. | leer |
 | Familie (je Modell) | Zu welcher Modellfamilie ein Modell gehört. | aus dem Namen vorgeschlagen |
@@ -121,7 +124,7 @@ $ obsidian llm-endpoint-manager:models id=gamma format=json
 
 ## Funktionsweise
 
-Der Manager hält die Endpunkt-Liste in der `data.json` des Plugins — ohne Tokens — und die Tokens im Obsidian-Schlüsselbund. Will ein Plugin mit einem Modell sprechen, fragt es den Manager nach einer Fähigkeit; der prüft die Erreichbarkeit (30 Sekunden zwischengespeichert, damit ein Dutzend Plugins, die nach einem Server fragen, kein Dutzend Anfragen auslösen), geht die Liste in deiner Reihenfolge durch und gibt den ersten aktiven, erreichbaren Endpunkt mit einer gebrauchsfertigen Basis-URL zurück. Prompts sendet er nie selbst. Der Code-Aufbau steht in der [`AGENTS.md`](https://github.com/johannes-kaindl/llm-endpoint-manager/blob/main/AGENTS.md).
+Der Manager hält die Endpunkt-Liste in der `data.json` des Plugins — ohne Tokens — und die Tokens im Obsidian-Schlüsselbund. Will ein Plugin mit einem Modell sprechen, fragt es den Manager nach einer Fähigkeit; der prüft die Erreichbarkeit (30 Sekunden zwischengespeichert, damit ein Dutzend Plugins, die nach einem Server fragen, kein Dutzend Anfragen auslösen), geht die Liste in deiner Reihenfolge durch und gibt den ersten aktiven, erreichbaren Endpunkt mit einer gebrauchsfertigen Basis-URL zurück; Endpunkte, die nie einspringen, übergeht er, außer sie sind für die Fähigkeit die ersten. Prompts sendet er nie selbst. Der Code-Aufbau steht in der [`AGENTS.md`](https://github.com/johannes-kaindl/llm-endpoint-manager/blob/main/AGENTS.md).
 
 ## Dokumentation
 
@@ -132,6 +135,12 @@ Der Manager hält die Endpunkt-Liste in der `data.json` des Plugins — ohne Tok
 ## API
 
 Die API für andere Plugins ist unter [API in der englischen README](https://github.com/johannes-kaindl/llm-endpoint-manager/blob/main/README.md#api) beschrieben: `app.plugins.plugins["llm-endpoint-manager"].api`, Methoden `list`, `get`, `resolve`, `materialize`, `models`, `importEndpoints`, `on`. Fehler sind Werte, keine Exceptions. **Tokens überqueren die API nie in einer Auflistung** — `list()` und `get()` liefern nur ein `hasSecret`-Flag; nur `resolve()` und `materialize()` geben das Token an einen Aufrufer, der es ausdrücklich für eine Anfrage braucht.
+
+### Sicherheitsgrenze
+
+**Vertrauensmodell.** Jedes installierte Plugin kann `resolve("chat")` aufrufen und bekommt einen Endpunkt samt Token, ohne dich vorher zu fragen. Den Namen `caller`, den ein Plugin mitgibt, nennt es selbst, er wird nicht geprüft; die Liste „Plugins, die diese Endpunkte nutzen“ in den Einstellungen zeigt nur, was Plugins behaupten. Installiere Plugins, denen du vertraust, wie bei jedem Plugin, das deinen Vault lesen kann.
+
+**Tokens überqueren die API nicht in Auflistungen.** `list()` und `get()` liefern nur das Flag `hasSecret`; der Token-Wert gehört nicht zu dieser Form. Nur `resolve()` und `materialize()` geben eine `config` mit Token zurück, und nur an einen Aufrufer, der ausdrücklich eine Anfrage an diesen Endpunkt vorbereitet.
 
 ## Mitwirken
 

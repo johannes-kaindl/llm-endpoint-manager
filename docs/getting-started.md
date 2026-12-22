@@ -32,9 +32,11 @@ Below the address, the row shows one of these roles:
 
 Look at the row's lines **Protocol** and **Capabilities**. Switch on what the server really offers: **chat**, **embedding**, **vision** (understanding images) or **image** (generating images). A plugin asks for a capability, not for a server, so a row without any capability is invisible to all plugins and shows *Without a capability no plugin will find this endpoint.* **embedding** belongs on a row whose model is an embedding model (for example `text-embedding-nomic-embed-text-v1.5` in LM Studio, `qwen3-embedding:8b` in Ollama): an endpoint carries one default model, and a plugin asking for embeddings would otherwise be handed a chat model. The plugin asks the server what the model is (LM Studio and Ollama say it) and shows a red note under the capabilities if **embedding** sits on a chat model, a yellow one if it cannot tell (no model entered, server not answering).
 
+To keep a cloud service from taking over when your own server is down, switch on **Never steps in** on its row. The endpoint is then used automatically only while it is the first one in the list for a capability; a note under the row says which of the two applies. New Claude endpoints start with the switch on; rows you already had stay as they are.
+
 ## 5. Store a token (optional)
 
-If the server needs an API token, paste it into the field **API token (optional)** on the row. The value goes into Obsidian's keychain — never into your notes or the plugin's `data.json` — and the row then reads **token saved**, with the actions **Change token** and **Remove token**.
+If the server needs an API token, paste it into the field **API token (optional)** on the row. The value goes into Obsidian's keychain — never into your notes or the plugin's `data.json` — and the row then reads **token saved**, with the actions **Change token** and **Remove token**. For a plain `http` address of another device the token is only sent after you switch on **Allow unencrypted on the home network** on the row.
 
 If the field is locked and says **Keychain not available — tokens cannot be stored.**, your Obsidian has no working keychain (the system keychain is unavailable). Endpoints without a token keep working.
 

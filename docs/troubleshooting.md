@@ -34,6 +34,10 @@ Each entry gives the message as it appears in the settings tab (English interfac
 
 **Cause:** the first: the server did not answer. The second: it answers but offers no list (some servers and image backends do not). **What to do:** for the first, see the entries above. For the second nothing is broken — type the name into the row's model field.
 
+### "The key is not sent: this address is plain http to another device."
+
+**Cause:** the row has a token and an `http` address that is not this computer; the token is not sent unencrypted without your consent (since 0.16.0). **What to do:** use `https`, or, for a server in your own home network, switch on **Allow unencrypted on the home network** on the row.
+
 ### A warning under the address
 
 These messages point at a typo and never block saving: **Address needs http:// or https://** (a scheme is missing), **Address is not a valid URL** (the text is not a valid URL — also what the empty **OpenAI-compatible cloud** preset, which starts as just `https://`, shows until you complete it with your provider's address), **Local LLM servers almost always need a port (e.g. :1234)** (a local `http://` address without a port such as `:1234`) and **Looks like an example or placeholder address** (`0.0.0.0` or an example address from the documentation ranges).
@@ -84,7 +88,7 @@ Not an error: a reminder. A token usually means a hosted service, so what plugin
 
 ### A plugin says it found no endpoint
 
-**Cause:** no enabled, reachable endpoint offers the capability the plugin asked for. **What to do:** on the row, switch on the capability (**Capabilities**), make sure **Enabled** is on and the status is **Connected**. Plugins built on the shared endpoint source use their own endpoint list only when the manager is not installed or disabled; once the manager is active, it alone decides.
+**Cause:** no enabled, reachable endpoint offers the capability the plugin asked for. **What to do:** on the row, switch on the capability (**Capabilities**), make sure **Enabled** is on and the status is **Connected**. Plugins built on the shared endpoint source use their own endpoint list only when the manager is not installed or disabled; once the manager is active, it alone decides. An endpoint with **Never steps in** is not offered as a replacement for one listed above it: the plugin then finds nothing while the one above is down, which is intended. Move it up with **Use first** or choose it in the plugin if you want to use it.
 
 ### The manager is disabled or missing
 
