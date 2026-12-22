@@ -13,6 +13,7 @@ If several plugins in your vault talk to language models, each one normally asks
 ## Features
 
 - **One endpoint list for all plugins** — URL, protocol (OpenAI-compatible, Ollama, Automatic1111, ComfyUI), capabilities (`chat`, `embedding`, `vision`, `image`), default model and an on/off switch per endpoint. The order is the priority: a plugin gets the first enabled, reachable endpoint that can do what it asked for.
+- **Keep a cloud service from stepping in** — an endpoint with **Never steps in** is not used as a replacement for one listed above it, so vault content does not move to an external service just because your own server is down. New Claude endpoints have it switched on.
 - **Tokens in the keychain, never in your notes** — the token field writes straight into Obsidian's keychain. Without a working keychain the field is locked and says so; endpoints without a token keep working.
 - **Live reachability** — every row shows a status indicator and, on hover, the reason (connection refused, host not found, timeout, "answers, but not like a model API", token rejected). "Check connections" re-tests all rows. A reachable row with a model also shows the model's context length ("Context: loaded N · max M tokens") when the server reports it (for the Claude endpoint: "Context: max N tokens", read from the model list of the Anthropic API).
 - **Model table** — per endpoint, every model the server reports plus the ones you already configured. Set a model's **family** (a suggestion is offered from the model name) and mark it as **another spelling of** a second model id, so plugins send the id you prefer.
@@ -69,6 +70,8 @@ The plugin adds nothing to the command palette and has no ribbon icon; everythin
 | Protocol | Wire format: OpenAI-compatible, Ollama, Automatic1111 (image), ComfyUI (image), Apple Intelligence (on-device), Anthropic (Claude API). | OpenAI-compatible |
 | Capabilities | `chat`, `embedding`, `vision`, `image` — what the endpoint can do. | `chat` (presets set more; switching the protocol to Automatic1111 or ComfyUI sets `image`) |
 | Enabled | Disabled endpoints are never handed to a plugin. | on |
+| Never steps in | The endpoint is not used as a replacement for one listed above it with the same capability, whether that one does not answer, is switched off or lacks its token. It is still used when it is first in the list for a capability, or when you choose it in a plugin. | off; on for a new Claude endpoint (existing ones stay as they are) |
+| Allow unencrypted on the home network | Shown when the row has a token and a plain `http` address of another device. Without it the token is not sent there. Anyone on that network can read a token sent this way, so switch it on only for a server in your own home network. | off |
 | API token | Stored in the Obsidian keychain, never in `data.json`. | none |
 | Default model | Hint that plugins may use; each plugin decides for itself. | empty |
 | Family (per model) | Which model family a model belongs to. | suggested from the name |
@@ -121,7 +124,7 @@ $ obsidian llm-endpoint-manager:models id=gamma format=json
 
 ## How it works
 
-The manager keeps the endpoint list in the plugin's `data.json` — without tokens — and the tokens in Obsidian's keychain. A plugin that wants to talk to a model asks the manager for a capability; the manager checks reachability (cached for 30 seconds, so a dozen plugins asking about one server do not send a dozen requests), walks the list in your order and returns the first enabled, reachable endpoint with a ready-to-use base URL. It never sends prompts itself. The code layout is described in [`AGENTS.md`](https://github.com/johannes-kaindl/llm-endpoint-manager/blob/main/AGENTS.md).
+The manager keeps the endpoint list in the plugin's `data.json` — without tokens — and the tokens in Obsidian's keychain. A plugin that wants to talk to a model asks the manager for a capability; the manager checks reachability (cached for 30 seconds, so a dozen plugins asking about one server do not send a dozen requests), walks the list in your order and returns the first enabled, reachable endpoint with a ready-to-use base URL, passing over endpoints that never step in unless they are first for that capability. It never sends prompts itself. The code layout is described in [`AGENTS.md`](https://github.com/johannes-kaindl/llm-endpoint-manager/blob/main/AGENTS.md).
 
 ## Documentation
 
@@ -137,7 +140,7 @@ The contract is vendored into `src/vendor/kit/endpoint-source.ts` (from `obsidia
 
 - `Provider` is `"openai" | "ollama" | "a1111" | "comfy" | "apple-shortcuts" | "anthropic"`, `EndpointTransport` is `"http" | "shortcuts" | "anthropic"`, `Capability` is `"chat" | "embedding" | "vision" | "image"`.
 - **Errors are values, not exceptions.** Every method that can fail returns `ApiError` instead of throwing — callers check `"error" in result` rather than wrapping every call in `try/catch`.
-- `list`/`get` return a snapshot for display; they never carry a token.
+- `list`/`get` return a snapshot for display; they never carry a token. An entry with **Never steps in** carries `neverFallback: true` (additive, `version` stays 1). `resolve()` already follows it; a plugin that walks `list()` and `materialize()` itself to find a replacement should skip such entries.
 - **Endpoints with another wire format are opt-in.** `list()` and `resolve()` return `http` endpoints only, unless the caller names more in `transports` (`list({ transports: ["http", "anthropic"] })`, `resolve("chat", { transports: ["http", "anthropic"] })`). A plugin that does not ask never sees the Claude endpoint, so an older plugin cannot be handed an endpoint it cannot speak to (in a test, such a plugin either crashed or sent an OpenAI-style request to Anthropic). `materialize(id)` follows the same opt-in: without `transports` it hands out `http` and Apple shortcut endpoints by id, but not the Claude endpoint (`{ error: "not-found" }`); with `transports` exactly the listed ones. An Apple shortcut endpoint is never chosen by `resolve()`, with or without opt-in. An older manager ignores the `transports` field of `resolve()`.
 - `resolve(capability)` finds the first enabled, reachable endpoint offering that capability (in configured order) and returns it materialized — the fastest way for a caller that just wants "something that can do `chat`".
 - `materialize(id)` resolves one specific endpoint the caller already knows about (e.g. one the user picked explicitly).
