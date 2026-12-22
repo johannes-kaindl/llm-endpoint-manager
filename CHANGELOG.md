@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.17.0] — 2026-12-22
+
 ### Added
 
 - Per endpoint, "Never steps in" (preselected for new Claude endpoints) keeps it from replacing another endpoint; image servers marked for chat get a warning. Update all your devices first: an older version drops the switch, and existing Claude entries stay without it.
