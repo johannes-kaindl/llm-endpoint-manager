@@ -1,4 +1,4 @@
-// vendored from code-kit@0.129.2, src/ts/pure/endpoint_config.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.131.0, src/ts/pure/endpoint_config.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Obsidian-freie Wahrheit für Endpunkt-Einträge: Struktur, Auth-Header, Modellwahl,
  *  Migration alter String-Listen und Listen-Bearbeitung.
  *
@@ -105,7 +105,9 @@ export function authHeaders(apiKey: string | undefined, target: KeyTarget): Reco
 }
 
 /** The `x-api-key` header the Claude API wants instead of a Bearer, with the same check as {@link authHeaders} (a custom base URL over
- *  `http:` is as exposed as any other endpoint). No key = no header. */
+ *  `http:` is as exposed as any other endpoint). No key = no header.
+ *  `fetch` drops `Authorization` on a redirect to another origin but NOT `x-api-key`: a plain `fetch` with this header needs
+ *  `redirect: "manual"` or a transport that strips it (measured in Chromium and Node, review Welle 49). */
 export function anthropicAuthHeaders(apiKey: string | undefined, target: KeyTarget): Record<string, string> {
   const k = apiKey?.trim();
   if (!k) return {};
@@ -309,8 +311,20 @@ export function migrateEndpointListChecked(
   return { list: s ? [{ url: s }] : [], dropped };
 }
 
+/** Same scheme, host and port (path, query and user-info do not count). An address that does not parse only equals the identical text. */
+export function sameServer(a: string, b: string): boolean {
+  try {
+    const x = new URL(a);
+    const y = new URL(b);
+    return x.protocol === y.protocol && x.host === y.host && x.host !== "";
+  } catch {
+    return a.trim() === b.trim();
+  }
+}
+
 /** Wendet die Bearbeitung EINES Feldes an (bei blur, nicht pro Tastendruck).
- *  Leere URL entfernt den Eintrag; ein geleerter Schlüssel/Modell entfernt nur das Feld. */
+ *  Leere URL entfernt den Eintrag; ein geleerter Schlüssel/Modell entfernt nur das Feld.
+ *  A new URL with another scheme, host or port drops the row's `allowInsecureHttp`. */
 export function applyEndpointEdit(
   eps: EndpointConfig[],
   index: number,
@@ -328,7 +342,10 @@ export function applyEndpointEdit(
   if (!cur) return next;
   if (field === "url") {
     if (!v) { next.splice(index, 1); return next; }
-    next[index] = { ...cur, url: v };
+    const edited: EndpointConfig = { ...cur, url: v };
+    // The opt-in was given for one address: another scheme, host or port does not inherit it.
+    if (!sameServer(cur.url, v)) delete edited.allowInsecureHttp;
+    next[index] = edited;
     return next;
   }
   const updated = { ...cur };

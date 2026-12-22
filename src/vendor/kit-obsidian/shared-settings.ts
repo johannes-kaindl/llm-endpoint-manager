@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.159.2, src/obsidian/shared-settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.160.0, src/obsidian/shared-settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { App, Component } from "obsidian";
 import { cleanSharedValue, isSharedSettingsProvider, SHARED_SETTINGS_PROVIDER_ID, type SharedSettingKey, type SharedSettingsProvider } from "../kit/shared-settings";
 import { readPluginApi } from "./plugin-api";

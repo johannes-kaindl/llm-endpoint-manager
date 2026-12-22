@@ -1,12 +1,12 @@
-// vendored from code-kit@0.129.2, src/ts/pure/cli-safe.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.131.0, src/ts/pure/cli-safe.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // New in code-kit (Welle 48, A12), from settings-assistant `core/cli-view.ts` (`cliSafeValue`, `cliHiddenName`) and
 // llm-endpoint-manager `core/cli-view.ts` (`cliSafe`) in obsidian-kit `src/apps/`. What an answer that leaves the app (CLI,
 // plugin API, log) may show of a stored value. Stricter than a settings screen: a field with a secret name is LEFT OUT, not
 // blanked, because the CLI contract refuses any text under such a name (`cli-contract` `cliSecretPaths`).
 //
 // Limit: names and text patterns. A secret under a harmless name without a known shape stays (e.g. in the path of an address
-// under `url`). A NUMBER goes only under a secret name by `cliSecretName` that is no counter (`password`, `apiKey`; not
-// `tokenCount`); a number under a name from the broad list only (`{ "pin": 1234 }`) stays.
+// under `url`). A NUMBER goes only under a hidden name that is no counter (`password`, `apiKey`; not `tokenCount`). In
+// `cliSafeValue` with `broad` the broad list counts too (`pin`, `pass`); `cliSafe` knows the narrow names only.
 
 import { cliSecretName } from "./cli-contract";
 import { SECRET_REDACT_RULES, isSecretValue, redactFields, redactKeysInValue, redactText, redactUrlCredentials, type Json } from "./redact";
@@ -35,8 +35,8 @@ const carries = (v: unknown): boolean => (typeof v === "string" ? v.length > 0 :
 
 /** Words that make a number under a secret name a counter or a time (`tokenCount`, `passwordMinLength`). */
 const COUNTER_WORDS: readonly string[] = ["count", "max", "min", "limit", "length", "len", "size", "budget", "num", "total", "used", "left", "remaining", "age", "ttl", "days", "seconds", "ms", "at", "expires", "expiry", "version", "iterations", "rounds"];
-const secretNumber = (name: string, v: unknown): boolean =>
-  typeof v === "number" && cliSecretName(name) && !name.replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase().split(/[^a-z0-9]+/).some((w) => COUNTER_WORDS.includes(w));
+const secretNumber = (name: string, v: unknown, broad = false): boolean =>
+  typeof v === "number" && cliHiddenName(name, broad) && !name.replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase().split(/[^a-z0-9]+/).some((w) => COUNTER_WORDS.includes(w));
 
 export interface CliSafeView {
   value: Json;
@@ -50,7 +50,7 @@ export interface CliSafeValueOptions {
 }
 
 /** A copy of a JSON value that may be shown: hidden fields are left out (with their whole subtree), so is a field whose NAME is
- *  a secret; other texts are rewritten by {@link cliSafeText}. A parsed key `__proto__` stays data. The input is not changed.
+ *  a secret; so is a NUMBER under a hidden name of the chosen width that is no counter (`pin`, `pass` with `broad`); other texts are rewritten by {@link cliSafeText}. A parsed key `__proto__` stays data. The input is not changed.
  *  A cycle or a nesting deeper than the stack throws: nothing is shown. */
 export function cliSafeValue(value: Json, opts: CliSafeValueOptions = {}): CliSafeView {
   const broad = opts.broad ?? true;
@@ -67,7 +67,7 @@ export function cliSafeValue(value: Json, opts: CliSafeValueOptions = {}): CliSa
     for (const [k, x] of Object.entries(v)) {
       const name = cliSafeText(k);
       // A name that is itself a secret (a map keyed by token) goes with its content.
-      if (name !== k || REWRITTEN_NAME.test(k) || isSecretValue(k, x) || (cliHiddenName(k, broad) && carries(x)) || secretNumber(k, x)) {
+      if (name !== k || REWRITTEN_NAME.test(k) || isSecretValue(k, x) || (cliHiddenName(k, broad) && carries(x)) || secretNumber(k, x, broad)) {
         withheld.push([...path, name].join("."));
         continue;
       }

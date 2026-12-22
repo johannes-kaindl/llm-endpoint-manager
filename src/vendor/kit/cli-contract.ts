@@ -1,4 +1,4 @@
-// vendored from code-kit@0.129.2, src/ts/pure/cli-contract.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.131.0, src/ts/pure/cli-contract.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // cli-contract — the contract for plugin commands at the Obsidian CLI: command names, the reserved parameters, the envelope a
 // command answers with under `format=json`, the text form, the error codes, the status command, and the checks that hold a
 // plugin to all of it. Platform-neutral: nothing here imports `obsidian`. The helper that calls `registerCliHandler` lives in
@@ -1158,7 +1158,9 @@ export function cliDateParam(values: Readonly<Record<string, string>>, name: str
   throw new CliActionError("usage", `parameter "${name}" has to be a date as ${form}, ${got(text)}`, o.hint);
 }
 
-/** How long an action waits before it answers with an error: the CLI waits for a handler, and a call that hangs says nothing. */
+/** How long an action waits before it answers with an error: the CLI waits for a handler, and a call that hangs says nothing.
+ *  Measured 2026-12-22 (Obsidian 1.15.1, macOS, second instance, handlers of 90, 180, 250 and 330 s called at once): each call got
+ *  its answer after its own wait, exit 0, so the CLI did not give up first. The limit of a caller around the CLI is not covered. */
 export const CLI_DEADLINE_MS = 240_000;
 
 /** Options of {@link cliWithDeadline}. */

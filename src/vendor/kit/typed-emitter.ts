@@ -1,4 +1,4 @@
-// vendored from code-kit@0.129.2, src/ts/pure/typed-emitter.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.131.0, src/ts/pure/typed-emitter.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** A minimal typed event emitter: an event map as a type, `on` returns its own unsubscribe, `emit` is synchronous.
  *
  *  New in code-kit (Welle 38, divergence run 2026-11-25). Origin: calendar-notes `src/core/sync/events.ts:14`, copied

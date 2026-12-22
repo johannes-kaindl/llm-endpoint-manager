@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.159.2, src/obsidian/request.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.160.0, src/obsidian/request.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /**
  * `requestWithTimeout` (Welle 39, kw39b, Teil B): Obsidians `requestUrl` mit Frist und Fehler als Wert. Eine Anfrage liefert immer ein Ergebnis, nie einen Wurf:
  * `{ ok: true, status, headers, text, arrayBuffer, json() }` für 2xx, sonst `{ ok: false, kind, status, message, headers, text }` mit `kind`
@@ -243,6 +243,14 @@ export async function requestJson(req: JsonRequest, opts: RequestWithTimeoutOpti
     return jsonResponse(failure("network", errorMessage(err), { url: req.url, ...(req.headers ? { headers: req.headers } : {}) }));
   }
   return jsonResponse(await requestWithTimeout(params, opts));
+}
+
+/** {@link requestJson} für Ports, die bei Frist und Netzfehler einen Wurf erwarten (W49): wirft `Error` mit der geschwärzten Meldung, ein HTTP-Status bleibt Antwort.
+ *  Träger: koda-agent `obsidian/http-probe`, `comfy-transport`. */
+export async function requestJsonOrThrow(req: JsonRequest, opts: RequestWithTimeoutOptions): Promise<JsonResponse> {
+  const r = await requestJson(req, opts);
+  if (r.failure === "timeout" || r.failure === "network") throw new Error(r.message);
+  return r;
 }
 
 /** `CapabilityFetch` (code-kit) mit Frist je Anfrage: 2xx mit JSON → `{ json }`, sonst `null`, nie ein Wurf. Gegenstück zu `requestUrlCapabilityFetch`

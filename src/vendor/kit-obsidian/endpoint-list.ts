@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.159.2, src/obsidian/endpoint-list.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.160.0, src/obsidian/endpoint-list.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /* Geordneter Endpunkt-Fallback-Listen-Editor: eine Setting-Zeile je Endpunkt (URL ·
  * Schlüssel · Modell-Override · „zuerst verwenden" · entfernen) plus Adder-Zeile,
  * Status-Icon, Rollenzeile, Drittanbieter-Hinweis und Preset-Knöpfe.
@@ -16,10 +16,11 @@ import { resolveModelChoice } from "../kit/model-choice";
 import type { ModelHintKey } from "../kit/model-choice";
 import type { ModelListCache, ModelListClient } from "../kit/model-list-cache";
 import { normalizeEndpoint } from "../kit/endpoint";
-import { applyEndpointEdit, carriesApiKey, endpointRole, moveEndpointToFront } from "../kit/endpoint_config";
+import { applyEndpointEdit, carriesApiKey, endpointRole, moveEndpointToFront, needsInsecureHttpOptIn } from "../kit/endpoint_config";
 import type { EndpointConfig, EndpointRole } from "../kit/endpoint_config";
 import { ENDPOINT_PRESETS, validateEndpointInput } from "../kit/endpoint_diagnostics";
 import type { EndpointPreset, EndpointStatus, EndpointWarning } from "../kit/endpoint_diagnostics";
+import { sameEndpointOrigin } from "../kit/endpoint-origin";
 
 /** Jeder benutzersichtbare Text dieser Komponente. Das Kit formuliert nichts selbst —
  *  Sprache, Tonfall und Übersetzung gehören dem Consumer. */
@@ -59,6 +60,12 @@ export interface EndpointListStrings {
   presetLabel(preset: EndpointPreset): string;
   checkConnection: string;
   saveFailed: string;
+  /** Freigabe je Zeile, den Schlüssel auch über `http` an ein anderes Gerät zu senden (`allowInsecureHttp`). Der Schalter erscheint nur an einer
+   *  Zeile mit Schlüssel und so einer Adresse; ohne `insecureHttp` bleibt die Liste wie bisher. Ändert sich der Ort der Adresse, fällt die Freigabe weg. */
+  insecureHttp?: string;
+  insecureHttpDesc?: string;
+  /** Hinweis unter dem Schalter, solange die Freigabe fehlt. */
+  insecureHttpBlocked?: string;
   /** Nur mit `secret`-Hook: Zustandstext und Knöpfe des Schlüsselfelds. */
   secretSaved?: string;
   secretChange?: string;
@@ -252,6 +259,21 @@ export function buildEndpointList<T extends EndpointConfig = EndpointConfig>(opt
     const cfg: EndpointConfig = list[i] ?? { url: "" };
     // Der Eintrag dieser Zeile, frisch gelesen (Commits ersetzen die Liste). Nicht-Adder-Zeile: `cfg` stammt aus `list` (T), nur die Adder-Zeile ist kein T.
     const currentOf = (): T => opts.get()[i] ?? (cfg as T);
+    /** Der Eintrag, den die Zeile zeigt. Die Zeile merkt sich nur den Platz; wird die Liste von außen getauscht (Neu-Einlesen), steht dort ein anderer. */
+    let bound: EndpointConfig = { ...cfg };
+    /** Nach jeder eigenen Änderung dieser Zeile. */
+    const bind = (): void => { bound = { ...currentOf() }; };
+    /** Vor jeder Mutation: zeigt die Zeile noch den Eintrag an ihrem Platz? Sonst verwerfen und neu zeichnen. Ein Wert, der der Zeile beim Zeichnen
+     *  fehlte (`id` nachträglich vergeben, Schlüssel erst hydriert), darf hinzukommen; ein gezeigter darf sich nicht ändern. */
+    const stillShown = (): boolean => {
+      if (dead) return false;
+      if (isAdder) return true;
+      const now = opts.get()[i];
+      if (now && now.url === bound.url && (["id", "secretId", "apiKey"] as const).every((k) => bound[k] === undefined || now[k] === bound[k])) return true;
+      if (rowwise) reconcile(0);
+      else { lockRows(); opts.rerender(); }
+      return false;
+    };
     const s = anchor === null ? new Setting(opts.containerEl) : new Setting(stagingEl());
     if (anchor !== null) opts.containerEl.insertBefore(s.settingEl, anchor);
     s.settingEl.addClass("okit-ep-row");
@@ -267,7 +289,45 @@ export function buildEndpointList<T extends EndpointConfig = EndpointConfig>(opt
     // Schlüssel einträgt, ohne Hinweis. Eine Wahrheit (`carriesApiKey`), zwei Aufrufzeitpunkte
     // (Erst-Render unten + apiKey-Commit) statt einer zweiten Bedingung.
     let thirdPartyIcon: HTMLSpanElement | null = null;
+    /** Freigabe-Schalter für `http` zu einem anderen Gerät; steht nur, wo ein Schlüssel gesendet würde (oder die Freigabe schon gesetzt ist). */
+    let insecure: { host: HTMLElement; url: string } | null = null;
+    const syncInsecure = (hasKey: boolean): void => {
+      const name = opts.strings.insecureHttp;
+      const url = currentOf().url.trim();
+      const show = !isAdder && name !== undefined && url !== "" && needsInsecureHttpOptIn(url)
+        && (hasKey || currentOf().allowInsecureHttp === true) && opts.checksUrl?.(currentOf()) !== false;
+      if (insecure && (!show || insecure.url !== url)) { insecure.host.remove(); insecure = null; }
+      if (!show || insecure) return;
+      const host = s.controlEl.createDiv({ cls: "okit-ep-extra okit-ep-insecure" });
+      insecure = { host, url };
+      let blocked: HTMLElement | null = null;
+      const syncBlocked = (): void => {
+        blocked?.remove(); blocked = null;
+        const text = opts.strings.insecureHttpBlocked;
+        if (text !== undefined && currentOf().allowInsecureHttp !== true) blocked = host.createDiv({ cls: "okit-ep-context okit-ep-insecure-blocked", text });
+      };
+      new Setting(host).setName(name).setDesc(opts.strings.insecureHttpDesc ?? "").addToggle((tg) => {
+        tg.setValue(currentOf().allowInsecureHttp === true);
+        tg.toggleEl.setAttribute("aria-label", `${name}: ${url}`);
+        tg.onChange((on) => {
+          if (!stillShown()) return;
+          opts.set(opts.get().map((e, at) => {
+            if (at !== i) return e;
+            const { allowInsecureHttp: _previous, ...rest } = e;
+            return (on ? { ...rest, allowInsecureHttp: true } : rest) as T;
+          }));
+          bind();
+          syncBlocked();
+          opts.cache.invalidate(normalizeEndpoint(url));
+          opts.modelContext?.invalidate?.(currentOf());
+          if (rowwise) refresh(); else lockRows();
+          settle(opts.save().then(() => opts.reconnect()));
+        });
+      });
+      syncBlocked();
+    };
     const syncThirdPartyIcon = (hasKey: boolean): void => {
+      syncInsecure(hasKey);
       if (hasKey) {
         if (thirdPartyIcon) return;   // schon da — nicht doppelt anlegen
         thirdPartyIcon = (actionsEl ?? s.controlEl).createSpan({ cls: "okit-ep-thirdparty" });
@@ -307,10 +367,23 @@ export function buildEndpointList<T extends EndpointConfig = EndpointConfig>(opt
     // NICHT: rerender baut den Tab komplett neu auf, und da reconnect() jeden Endpunkt pingt
     // (bis 5 s), risse es dem Nutzer sonst mitten im Tippen des nächsten Feldes das DOM weg.
     const commit = (field: "url" | "apiKey" | "model", value: string): void => {
+      if (!stillShown()) return;
+      // Unberührtes Schlüsselfeld: es zeigt den Stand beim Zeichnen und darf einen seither hinzugekommenen Schlüssel nicht überschreiben.
+      if (field === "apiKey" && value === shownKey) return;
+      if (field === "apiKey") shownKey = value;
       const before = opts.get();
-      const updated = applyEndpointEdit(before, i, field, value, isAdder) as T[];
+      let updated = applyEndpointEdit(before, i, field, value, isAdder) as T[];
       if (JSON.stringify(updated) === JSON.stringify(before)) return;   // unverändert → kein Re-Render
       const urlEdit = field === "url";
+      // Die Freigabe „Schlüssel über http“ gilt für den Ort, den der Nutzer freigegeben hat, nicht für die Zeile.
+      const was = before[i];
+      if (urlEdit && !isAdder && was?.allowInsecureHttp === true && updated.length === before.length && !sameEndpointOrigin(was.url, value.trim())) {
+        updated = updated.map((e, at) => {
+          if (at !== i) return e;
+          const { allowInsecureHttp: _dropped, ...rest } = e;
+          return rest as T;
+        });
+      }
       // Zeilenweise: dieselbe Zeile bleibt (nur ihre URL-abhängigen Teile werden neu gebaut), solange die Zahl der Einträge gleich bleibt.
       const shapeChange = urlEdit && (isAdder || updated.length !== before.length);
       if (urlEdit && !rowwise) lockRows();
@@ -340,6 +413,7 @@ export function buildEndpointList<T extends EndpointConfig = EndpointConfig>(opt
       }
       if (urlEdit && !isAdder && updated.length < before.length && before[i]) secret?.release?.(before[i]);
       opts.set(updated);
+      if (!shapeChange) bind();
       if (rowwise) {
         // Sofort, vor dem Speichern: das DOM entspricht der Liste, kein Index ist stale. Die Sperre braucht es deshalb nicht.
         if (shapeChange) reconcile(i);
@@ -354,6 +428,7 @@ export function buildEndpointList<T extends EndpointConfig = EndpointConfig>(opt
       const withRoleSync = field === "model" ? chain.then(() => { syncRole(); }) : chain;
       void (urlEdit ? withRoleSync.then(() => opts.rerender()) : withRoleSync).catch(failSafe);
     };
+    let shownKey = cfg.apiKey ?? "";
     s.addText(tx => {
       tx.setPlaceholder(isAdder ? opts.strings.addPlaceholder : opts.placeholder).setValue(cfg.url);
       tx.inputEl.setAttribute("aria-label", isAdder ? opts.strings.ariaAdd : opts.strings.ariaUrl);
@@ -384,6 +459,7 @@ export function buildEndpointList<T extends EndpointConfig = EndpointConfig>(opt
       const hook = secret;
       const st = opts.strings;
       const afterSecret = (): void => {
+        bind();
         if (rowwise) {
           rebuildSecret(false);
           syncThirdPartyIcon(hook.has(currentOf(), i));
@@ -413,7 +489,7 @@ export function buildEndpointList<T extends EndpointConfig = EndpointConfig>(opt
             label(); ariaWatchers.push(label);
             tx.inputEl.addEventListener("blur", () => {
               const v = tx.getValue();
-              if (!v) return;
+              if (!v || !stillShown()) return;
               // Cache-Eintrag der URL invalidieren: mit Token antwortet ein gehosteter Endpunkt anders.
               opts.cache.invalidate(normalizeEndpoint(currentOf().url));
               void hook.set(currentOf(), i, v).then(afterSecret).catch(failSafe);
@@ -429,6 +505,7 @@ export function buildEndpointList<T extends EndpointConfig = EndpointConfig>(opt
           // Schlüssel, während der Nutzer gerade einen neuen einträgt (gemeldet im Review).
           t.addExtraButton(b => b.setIcon("pencil").setTooltip(st.secretChange ?? "").onClick(() => { rebuildSecret(true); }));
           t.addExtraButton(b => b.setIcon("key-round").setTooltip(st.secretClear ?? "").onClick(() => {
+            if (!stillShown()) return;
             opts.cache.invalidate(normalizeEndpoint(currentOf().url));
             void hook.clear(currentOf(), i).then(afterSecret).catch(failSafe);
           }));
@@ -518,6 +595,7 @@ export function buildEndpointList<T extends EndpointConfig = EndpointConfig>(opt
         .setIcon("arrow-up-to-line")
         .setTooltip(opts.strings.moveToFront)
         .onClick(() => {
+          if (!stillShown()) return;
           if (!rowwise) lockRows();
           opts.set(moveEndpointToFront(opts.get(), i) as T[]);
           if (rowwise) reconcile(0, i);   // nur die Zeilen bis zur verschobenen: die dahinter behalten Platz und Element
@@ -531,6 +609,7 @@ export function buildEndpointList<T extends EndpointConfig = EndpointConfig>(opt
         .setIcon("trash-2")
         .setTooltip(opts.strings.remove)
         .onClick(() => {
+          if (!stillShown()) return;
           if (!rowwise) lockRows();
           // Geht an commit() vorbei (kein blur-Feld) — die Invalidierung muss deshalb hier
           // selbst passieren, sonst ueberlebt die Modell-Liste dieser URL ihren Eintrag.

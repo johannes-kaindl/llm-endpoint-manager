@@ -1,4 +1,4 @@
-// vendored from code-kit@0.129.2, src/ts/pure/capabilities.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.131.0, src/ts/pure/capabilities.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { isAlwaysOnThinker, ThinkingSupport } from "./reasoning";
 import { familyFromName, type BackendId, type ModelFamilyId } from "./sampling-profiles";
 import { isRecord } from "./is-record";

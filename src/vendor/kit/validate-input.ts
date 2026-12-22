@@ -1,4 +1,4 @@
-// vendored from code-kit@0.129.2, src/ts/pure/validate-input.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.131.0, src/ts/pure/validate-input.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Checks a tool call's arguments against the JSON Schema that describes the tool — a small subset of it (flat, and nested objects since
  *  order 12, see below), and an honest one: what it does not judge it can name ({@link unsupportedSchemaKeywords}).
  *
@@ -94,6 +94,9 @@ export interface ObjectSchema {
   additionalProperties?: false;
 }
 
+/** A command or tool without input. */
+export const EMPTY_SCHEMA: ObjectSchema = { type: "object", properties: {} };
+
 export type IssueCode =
   | "not-object" | "missing" | "unknown-field" | "type" | "too-short" | "not-in-enum" | "not-yet" | "format"
   | "below-minimum" | "above-maximum" | "unsupported-type" | "bad-schema" | "one-of" | "duplicate-key" | "too-deep";
@@ -178,16 +181,9 @@ function objectSchemaProblem(s: Record<string, unknown>): string | null {
 
 const given = (v: unknown): boolean => v !== undefined && !(typeof v === "string" && v.trim() === "");
 
-/** An object against its schema (already known to be readable), `path` is where it sits (`""` for the root). Collects, never throws. */
-function checkObject(path: string, s: Record<string, unknown>, input: Record<string, unknown>, out: ValidationIssue[], ctx: Ctx, depth: number): void {
-  const at = (key: string): string => (path === "" ? key : `${path}.${key}`);
-  const push = (p: string, code: IssueCode, text: string, warning = false): void => {
-    out.push({ path: p, code, message: p === "" ? text : `${p}: ${text}`, ...(warning ? { severity: "warning" as const } : {}) });
-  };
-  if (depth > MAX_DEPTH) { push(path, "too-deep", `nested deeper than ${MAX_DEPTH} levels`); return; }
-  const props = (s["properties"] ?? {}) as Record<string, unknown>;
-
-  // Which field a key is: its exact name, else (only for a field that lists `aliases`) its name or an alias, tolerant of case, `_`, `-`.
+/** Which field a key is: its exact name, else (only for a field that lists `aliases`) its name or an alias, tolerant of case, `_`, `-`. And
+ *  the spelling that counts for each field: the one spelled as the field's name, else the first in the input. */
+function fieldKeys(props: Record<string, unknown>, input: Record<string, unknown>): { fieldOf: (key: string) => string | null; winner: Map<string, string> } {
   const byNorm = new Map<string, string>();
   for (const [name, def] of Object.entries(props)) {
     if (!isRecord(def) || !Array.isArray(def["aliases"])) continue;
@@ -206,6 +202,19 @@ function checkObject(path: string, s: Record<string, unknown>, input: Record<str
     const prior = winner.get(name);
     if (prior === undefined || (key === name && prior !== name)) winner.set(name, key);
   }
+  return { fieldOf, winner };
+}
+
+/** An object against its schema (already known to be readable), `path` is where it sits (`""` for the root). Collects, never throws. */
+function checkObject(path: string, s: Record<string, unknown>, input: Record<string, unknown>, out: ValidationIssue[], ctx: Ctx, depth: number): void {
+  const at = (key: string): string => (path === "" ? key : `${path}.${key}`);
+  const push = (p: string, code: IssueCode, text: string, warning = false): void => {
+    out.push({ path: p, code, message: p === "" ? text : `${p}: ${text}`, ...(warning ? { severity: "warning" as const } : {}) });
+  };
+  if (depth > MAX_DEPTH) { push(path, "too-deep", `nested deeper than ${MAX_DEPTH} levels`); return; }
+  const props = (s["properties"] ?? {}) as Record<string, unknown>;
+
+  const { fieldOf, winner } = fieldKeys(props, input);
   const valueOf = (name: string): unknown => {
     const key = winner.get(name);
     return key === undefined ? undefined : input[key];
@@ -332,7 +341,7 @@ export function inputIssues(schema: ObjectSchema, input: unknown, opts: Validate
 }
 
 /** `{ ok: true, value }` or `{ ok: false, errors }` (English, `path: text`, all of them). `value` is `input` itself, or with
- *  `unknownFields: "ignore"` a new object holding only the schema's top-level fields. `warnings` (the messages of the issues with
+ *  `unknownFields: "ignore"` a new object holding only the schema's top-level fields, each under its own name also when the input used an alias. `warnings` (the messages of the issues with
  *  `severity: "warning"`) is there only when there are some, on either side. Never throws. */
 export function validateInput(schema: ObjectSchema, input: unknown, opts: ValidateOptions | null = {}): ValidationResult {
   const issues = inputIssues(schema, input, opts);
@@ -343,7 +352,8 @@ export function validateInput(schema: ObjectSchema, input: unknown, opts: Valida
   const o = input as Record<string, unknown>;
   if (opts?.unknownFields !== "ignore") return { ok: true, value: o, ...warnings };
   const props = schema.properties ?? {};
-  return { ok: true, value: Object.fromEntries(Object.entries(o).filter(([k]) => Object.hasOwn(props, k))), ...warnings };
+  const { winner } = fieldKeys(props, o);
+  return { ok: true, value: Object.fromEntries([...winner].map(([name, key]) => [name, o[key]])), ...warnings };
 }
 
 const ANNOTATIONS = new Set(["description", "descriptionKey", "default", "title", "examples", "$comment", "$schema", "$id"]);

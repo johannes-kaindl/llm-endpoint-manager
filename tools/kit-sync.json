@@ -1,10 +1,10 @@
 {
   "sources": {
     "obsidian-kit": {
-      "ref": "0.159.2"
+      "ref": "0.160.0"
     },
     "code-kit": {
-      "ref": "0.129.2"
+      "ref": "0.131.0"
     }
   },
   "targets": [
@@ -17,7 +17,8 @@
         "endpoint-secret-hook",
         "vault-path",
         "shared-settings",
-        "output-target"
+        "output-target",
+        "endpoint-origin"
       ],
       "rewrite": [
         [
@@ -88,7 +89,8 @@
         "shared-settings",
         "plugin-api",
         "desktop-require",
-        "safe-redirect-request"
+        "safe-redirect-request",
+        "external-settings"
       ],
       "rewrite": [
         [

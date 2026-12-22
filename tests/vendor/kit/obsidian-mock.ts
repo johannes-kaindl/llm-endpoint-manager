@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.159.2, src/testing/obsidian-mock.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.160.0, src/testing/obsidian-mock.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Self-contained Obsidian test double for obsidian-kit.
 // - Zero external imports (NOT from "obsidian", NOT from "vitest").
 // - Consumed via vitest `resolve.alias` as a drop-in for `import ... from "obsidian"`,
@@ -119,6 +119,9 @@ export function makeFakeEl(tagName = "DIV"): any {
     _listeners: listeners,
 
     empty() { children.length = 0; ownText = ""; },
+    /** Wie `Element.attachShadow` (0.160.0): ein eigener Knoten, dessen Text nicht in `textContent` des Elements zählt. */
+    shadowRoot: null as any,
+    attachShadow() { el.shadowRoot = makeFakeEl("#SHADOW-ROOT"); return el.shadowRoot; },
     detach() {},
     /** Hängt sich beim Elternknoten aus, wie im echten DOM. Nötig für Kit-Module, die
      *  Zusatz-DOM in-place wieder wegnehmen (Drittanbieter-Icon der Endpunkt-Liste). */
@@ -1002,8 +1005,9 @@ export function normalizePath(path: string): string {
 export function setCssStyles(el: any, styles: Record<string, any>): void {
   if (el?.style) Object.assign(el.style, styles);
 }
-export function debounce<T extends (...args: any[]) => any>(fnToDebounce: T, _timeout?: number, _resetTimer?: boolean): T {
-  return fnToDebounce;
+export function debounce<T extends (...args: any[]) => any>(fnToDebounce: T, _timeout?: number, _resetTimer?: boolean): T & { run(): void; cancel(): void } {
+  // Ohne Wartezeit: ruft sofort; `run` und `cancel` haben nichts Wartendes, wie ein echter `Debouncer` ohne offenen Zeitgeber.
+  return Object.assign(((...args: Parameters<T>) => fnToDebounce(...args)) as unknown as T, { run() {}, cancel() {} });
 }
 
 export const Platform = {
@@ -1053,7 +1057,13 @@ export async function runCli(plugin: any, command: string, params: Record<string
     const usage = flags.map(([name, f]) => (f.required === true ? shown(name, f.value) : `[${shown(name, f.value)}]`)).join(" ");
     return `Error: Missing required parameter: ${shown(missing[0], missing[1].value)}\nUsage: ${command}${usage === "" ? "" : ` ${usage}`}`;
   }
-  return await entry.handler({ ...params });
+  const passed = { ...params };
+  // Kurzform von `format=` (gemessen an 1.16.0): mit dem Schalter `format=json|text` und ohne `format=` nimmt das CLI `json` (zuerst) oder `text` selbst; der Wert geht verloren.
+  if (entry.flags?.["format"]?.value === "json|text" && passed["format"] === undefined) {
+    const short = ["json", "text"].find((name) => passed[name] !== undefined);
+    if (short !== undefined) { delete passed[short]; passed["format"] = short; }
+  }
+  return await entry.handler(passed);
 }
 
 export function makeFakeApp(): any {
