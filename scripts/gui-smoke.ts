@@ -22,7 +22,7 @@
  *
  * Typen: `tsconfig.scripts.json` (im `gate` ueber `npm run typecheck:scripts`).
  */
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { cwd } from "node:process";
 
@@ -68,6 +68,8 @@ const PUNKTE = [
   "K3 embedding an einem Modell, dessen Server nicht antwortet → gelber Hinweis „nicht prüfbar“, kein roter",
   "K4 Mit Marke in data.json: ein bewusst an einem Chat-Modell gesetztes embedding bleibt nach dem Neuladen des Plugins stehen (die Bereinigung läuft einmal je Bestand)",
   "K5 Ohne Marke und ohne stummen Server: nach dem Neuladen nimmt das Plugin embedding vom Chat-Modell (LM Studio sagt llm), das Embedding-Modell behält es, die Marke steht danach",
+  "N1 „Never steps in“ am zweiten Endpunkt (Klick): data.json trägt neverFallback, resolve(\"chat\") liefert bei totem erstem Endpunkt keinen Ersatz, die Zeile sagt „Not used automatically“; Haken weg → resolve liefert den zweiten",
+  "N2 Bild-Server (comfy) mit Fähigkeit chat zeigt die Warnung",
 ] as const;
 const { record, abschluss } = createBilanz({ punkte: PUNKTE });
 
@@ -1000,6 +1002,51 @@ async function main(): Promise<void> {
     );
     await kindServer.close();
     kindServer = null;
+
+    // --- N1-N2: „springt nie ein“ und Warnung am Bild-Server (Welle 49) ----------------------------
+    console.log("\nN · springt nie ein");
+    const nFake = await startFakeEndpoint();
+    const nBilder = args.value("bilder");
+    await cdp.evaluate(`
+      const p = app.plugins.plugins[${q(PLUGIN_ID)}].controller;
+      window.__nBestand = p.settings.endpoints;
+      p.settings.endpoints = [
+        { id: "n-own", label: "gui-smoke N own", url: "http://127.0.0.1:9", provider: "openai", capabilities: ["chat"], enabled: true },
+        { id: "n-cloud", label: "gui-smoke N cloud", url: ${q(nFake.url)}, provider: "openai", capabilities: ["chat"], enabled: true },
+        { id: "n-img", label: "gui-smoke N image", url: "http://127.0.0.1:9/img", provider: "comfy", capabilities: ["chat", "image"], enabled: true },
+      ];
+      p.handle.reachability.clear();
+      await p.saveSettings();
+      return true;
+    `);
+    settings = await reopenSettings(cdp, port, settings);
+    const nRow = (i: number): string => `root.querySelectorAll(".okit-ep-extra")[${i}]`;
+    const nClick = async (i: number): Promise<void> => {
+      await settings!.cdp.evaluate(`const t = ${settings!.el(`${nRow(i)}.querySelector('.checkbox-container[aria-label="Never steps in"]')`)}; t.scrollIntoView({ block: "center" }); t.click(); await new Promise((r) => setTimeout(r, 800)); return true;`);
+    };
+    const nState = `const p = app.plugins.plugins[${q(PLUGIN_ID)}]; p.controller.handle.reachability.clear(); const r = await p.api.resolve("chat"); const d = await p.loadData(); return { id: r.id ?? r.error, stored: d.endpoints.map((e) => e.neverFallback === true) };`;
+    await nClick(1);
+    const nAn = await cdp.evaluate<{ id: string; stored: boolean[] }>(nState);
+    const nNote = await settings.cdp.evaluate<string>(`return ${settings.el(`${nRow(1)}.textContent`)};`);
+    if (nBilder) {
+      const shot = await settings.cdp.send("Page.captureScreenshot", { format: "png" });
+      writeFileSync(join(nBilder, "n1-never-steps-in.png"), Buffer.from((shot.result as { data: string }).data, "base64"));
+    }
+    await nClick(1);
+    const nAus = await cdp.evaluate<{ id: string; stored: boolean[] }>(nState);
+    record(
+      PUNKTE.find((x) => x.startsWith("N1"))!,
+      nAn.id === "no-endpoint" && nAn.stored[1] === true && nNote.includes("Not used automatically") && nAus.id === "n-cloud" && nAus.stored[1] === false,
+      JSON.stringify({ nAn, nAus, hinweis: nNote.includes("Not used automatically") }),
+    );
+    const nWarn = await settings.cdp.evaluate<string>(`const w = ${settings.el(`${nRow(2)}.querySelector(".lem-row-warn")`)}; w.scrollIntoView({ block: "center" }); await new Promise((r) => setTimeout(r, 500)); return w.textContent;`);
+    if (nBilder) {
+      const shot = await settings.cdp.send("Page.captureScreenshot", { format: "png" });
+      writeFileSync(join(nBilder, "n2-image-chat.png"), Buffer.from((shot.result as { data: string }).data, "base64"));
+    }
+    record(PUNKTE.find((x) => x.startsWith("N2"))!, nWarn.includes("image server"), JSON.stringify(nWarn));
+    await cdp.evaluate(`const p = app.plugins.plugins[${q(PLUGIN_ID)}].controller; p.settings.endpoints = window.__nBestand; await p.saveSettings(); return true;`);
+    await nFake.close();
   } finally {
     // B haengt seinen Fake-Endpunkt am Ende NICHT selbst aus — ohne diesen Schritt hinterlaesst
     // schon ein regulaer DURCHGELAUFENER Lauf einen Rest in settings.endpoints, den C2 des
