@@ -75,6 +75,7 @@ Das Plugin ergänzt nichts in der Befehlspalette und hat kein Ribbon-Icon; alles
 | API-Token | Im Obsidian-Schlüsselbund, nie in `data.json`. | keins |
 | Standardmodell | Hinweis, den Plugins nutzen dürfen; jedes Plugin entscheidet selbst. | leer |
 | Familie (je Modell) | Zu welcher Modellfamilie ein Modell gehört. | aus dem Namen vorgeschlagen |
+| Bilder (je Modell) | Ob das Modell Bilder liest: **automatisch**, **ja** oder **nein**. Plugins und Kommandozeile bekommen deine Wahl statt des aus dem Namen abgeleiteten Werts. | automatisch |
 | Andere Schreibweise von (je Modell) | Modell-ID, die Plugins stattdessen senden. | leer |
 | Backend (je Endpunkt) | Server-Software; **Erkennen** füllt es aus. | nicht gesetzt |
 

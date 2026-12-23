@@ -75,6 +75,7 @@ The plugin adds nothing to the command palette and has no ribbon icon; everythin
 | API token | Stored in the Obsidian keychain, never in `data.json`. | none |
 | Default model | Hint that plugins may use; each plugin decides for itself. | empty |
 | Family (per model) | Which model family a model belongs to. | suggested from the name |
+| Images (per model) | Whether the model reads images: **automatic**, **yes** or **no**. Plugins and the command line get your choice instead of the value derived from the name. | automatic |
 | Another spelling of (per model) | Model id that plugins send instead of this one. | empty |
 | Backend (per endpoint) | Server software; **Detect** fills it in. | not set |
 
