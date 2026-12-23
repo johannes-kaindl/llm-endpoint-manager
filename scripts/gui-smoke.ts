@@ -22,7 +22,7 @@
  *
  * Typen: `tsconfig.scripts.json` (im `gate` ueber `npm run typecheck:scripts`).
  */
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { cwd } from "node:process";
 
@@ -70,6 +70,8 @@ const PUNKTE = [
   "K5 Ohne Marke und ohne stummen Server: nach dem Neuladen nimmt das Plugin embedding vom Chat-Modell (LM Studio sagt llm), das Embedding-Modell behält es, die Marke steht danach",
   "N1 „Never steps in“ am zweiten Endpunkt (Klick): data.json trägt neverFallback, resolve(\"chat\") liefert bei totem erstem Endpunkt keinen Ersatz, die Zeile sagt „Not used automatically“; Haken weg → resolve liefert den zweiten",
   "N2 Bild-Server (comfy) mit Fähigkeit chat zeigt die Warnung",
+  "X1 data.json von außen vor dem ersten eigenen Speichern: eine ältere Datei bleibt ohne Wirkung",
+  "X2 data.json von außen vor dem ersten eigenen Speichern: eine neuere Datei wird übernommen",
 ] as const;
 const { record, abschluss } = createBilanz({ punkte: PUNKTE });
 
@@ -1047,6 +1049,32 @@ async function main(): Promise<void> {
     record(PUNKTE.find((x) => x.startsWith("N2"))!, nWarn.includes("image server"), JSON.stringify(nWarn));
     await cdp.evaluate(`const p = app.plugins.plugins[${q(PLUGIN_ID)}].controller; p.settings.endpoints = window.__nBestand; await p.saveSettings(); return true;`);
     await nFake.close();
+
+    // --- X1-X2: data.json von außen (Obsidian Sync vom anderen Gerät), frisch geladen und noch ohne eigenes Speichern ----------
+    console.log("\nX · data.json von außen");
+    const xDatei = join(vaultInfo.basePath, vaultInfo.configDir, "plugins", PLUGIN_ID, "data.json");
+    const xOriginal = readFileSync(xDatei, "utf-8");
+    const xMit = (label: string): string => {
+      const d = JSON.parse(xOriginal) as { endpoints: unknown[] };
+      d.endpoints = [...d.endpoints, { id: label, label, url: "http://127.0.0.1:9/x", provider: "openai", capabilities: ["chat"], enabled: true }];
+      return JSON.stringify(d, null, 2);
+    };
+    const xLabels = `return app.plugins.plugins[${q(PLUGIN_ID)}].controller.settings.endpoints.map((e) => e.label);`;
+    try {
+      await cdp.evaluate(`${kReload} return true;`);
+      writeFileSync(xDatei, xMit("x-older"));
+      const xFrueher = new Date(Date.now() - 3_600_000);
+      utimesSync(xDatei, xFrueher, xFrueher);
+      await new Promise((r) => setTimeout(r, 4000));
+      const xNachAlt = await cdp.evaluate<string[]>(xLabels);
+      writeFileSync(xDatei, xMit("x-newer"));
+      const xNachNeu = await pollUntil<string[]>(cdp, `const l = app.plugins.plugins[${q(PLUGIN_ID)}].controller.settings.endpoints.map((e) => e.label); return l.includes("x-newer") ? l : null;`, 15000, 500);
+      record(PUNKTE.find((x) => x.startsWith("X1"))!, !xNachAlt.includes("x-older"), JSON.stringify(xNachAlt));
+      record(PUNKTE.find((x) => x.startsWith("X2"))!, xNachNeu !== null, JSON.stringify(xNachNeu));
+    } finally {
+      writeFileSync(xDatei, xOriginal);
+      await cdp.evaluate(`${kReload} return true;`);
+    }
   } finally {
     // B haengt seinen Fake-Endpunkt am Ende NICHT selbst aus — ohne diesen Schritt hinterlaesst
     // schon ein regulaer DURCHGELAUFENER Lauf einen Rest in settings.endpoints, den C2 des
