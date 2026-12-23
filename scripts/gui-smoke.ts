@@ -26,8 +26,9 @@ import { readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { cwd } from "node:process";
 
-import { Cdp, attachTo, beimAbbruch, bereiteInstanzVor, clickReal, istAbgebrochen, pollUntil, requireVisible, schliesseEinstellungen } from "../../../tools/obsidian-cdp/cdp.js";
+import { Cdp, attachTo, beimAbbruch, bereiteInstanzVor, clickReal, istAbgebrochen, messeAlleEinstellungsSeiten, pollUntil, requireVisible, schliesseEinstellungen } from "../../../tools/obsidian-cdp/cdp.js";
 import { startLlmStub, type LlmStub } from "../../../tools/obsidian-cdp/llm-stub.js";
+import { zeichnePflicht } from "../../../tools/obsidian-cdp/pflichtpunkte.js";
 import { createBilanz, parseArgs, runDriver } from "../../../tools/obsidian-cdp/bilanz.js";
 import { buildVault, requireEigenerBuild, stagingVaultDir } from "../../../tools/obsidian-cdp/vault.js";
 
@@ -72,8 +73,14 @@ const PUNKTE = [
   "N2 Bild-Server (comfy) mit Fähigkeit chat zeigt die Warnung",
   "X1 data.json von außen vor dem ersten eigenen Speichern: eine ältere Datei bleibt ohne Wirkung",
   "X2 data.json von außen vor dem ersten eigenen Speichern: eine neuere Datei wird übernommen",
+  "V1 Bild-Dropdown je Modellzeile: „ja“ wird als visionChoice gespeichert und steht nach dem Neuladen des Plugins noch da",
+  "V2 Bild-Dropdown: „nein“ gespeichert, „automatisch“ entfernt das Feld aus data.json",
+  "I4 Import über die API: ein gesperrter Eintrag, der neu automatisch benutzt würde, löst die Meldung aus (Gegenprobe: Import ohne Sperre meldet nichts)",
+  "U1 Kein waagrechter Überlauf in den Einstellungen (Desktop)",
+  "U2 Überlauf-Gegenprobe wirkt",
 ] as const;
-const { record, abschluss } = createBilanz({ punkte: PUNKTE });
+const bilanz = createBilanz({ punkte: PUNKTE });
+const { record, abschluss } = bilanz;
 
 const q = (s: unknown): string => JSON.stringify(s);
 // `deleteSecret` statt `setSecret(id, "")`: das Leeren lässt den Meta-Eintrag im Schlüsselbund stehen (Task „Treiber-Skripte räumen ihren Platzhalter-Schlüssel nicht ab“).
@@ -1049,6 +1056,73 @@ async function main(): Promise<void> {
     record(PUNKTE.find((x) => x.startsWith("N2"))!, nWarn.includes("image server"), JSON.stringify(nWarn));
     await cdp.evaluate(`const p = app.plugins.plugins[${q(PLUGIN_ID)}].controller; p.settings.endpoints = window.__nBestand; await p.saveSettings(); return true;`);
     await nFake.close();
+
+    // --- V1-V2: Bild-Dropdown je Modellzeile (Welle 50) ------------------------------------------------------------------
+    console.log("\nV · Bild-Dropdown je Modell");
+    const vReload = `await app.plugins.disablePlugin(${q(PLUGIN_ID)}); await app.plugins.enablePlugin(${q(PLUGIN_ID)}); await new Promise((r) => setTimeout(r, 1500));`;
+    await cdp.evaluate(`
+      const p = app.plugins.plugins[${q(PLUGIN_ID)}].controller;
+      window.__vBestand = p.settings.endpoints;
+      p.settings.endpoints = [{ id: "v-ep", label: "gui-smoke V", url: "http://127.0.0.1:9", provider: "openai", capabilities: ["chat"], enabled: true, models: [{ id: "smoke-vision-model", displayFamily: "qwen3" }] }];
+      await p.saveSettings();
+      return true;
+    `);
+    const vRow = `Array.from(root.querySelectorAll(".setting-item")).find((r) => r.querySelector(".setting-item-name")?.textContent === "smoke-vision-model")?.querySelectorAll("select")[1]`;
+    const vStored = `const d = await app.plugins.plugins[${q(PLUGIN_ID)}].loadData(); const m = d.endpoints.find((e) => e.id === "v-ep")?.models?.find((x) => x.id === "smoke-vision-model"); return { choice: m?.visionChoice ?? null, vision: m?.vision ?? null };`;
+    const vSet = async (v: string): Promise<boolean> => (await settings!.cdp.evaluate<{ ok: boolean }>(`const dd = ${settings!.el(vRow)}; if (!dd) return { ok: false }; dd.value = ${q(v)}; dd.dispatchEvent(new Event("change", { bubbles: true })); await new Promise((r) => setTimeout(r, 1000)); return { ok: true };`)).ok;
+    const vValue = async (): Promise<string | null> => (await settings!.cdp.evaluate<{ v: string | null }>(`await new Promise((r) => setTimeout(r, 800)); const dd = ${settings!.el(vRow)}; if (dd) dd.scrollIntoView({ block: "center" }); return { v: dd ? dd.value : null };`)).v;
+    const vBild = async (name: string): Promise<void> => {
+      const dir = args.value("bilder");
+      if (!dir) return;
+      const shot = await settings!.cdp.send("Page.captureScreenshot", { format: "png" });
+      writeFileSync(join(dir, name), Buffer.from((shot.result as { data: string }).data, "base64"));
+    };
+    settings = await reopenSettings(cdp, port, settings);
+    const vSetOk = await vSet("yes");
+    const vGespeichert = await cdp.evaluate<{ choice: string | null; vision: string | null }>(vStored);
+    await cdp.evaluate(`${vReload} return true;`);
+    settings = await reopenSettings(cdp, port, settings);
+    const vNeu = await vValue();
+    await vBild("v1-vision-ja.png");
+    record(PUNKTE.find((x) => x.startsWith("V1"))!, vSetOk && vGespeichert.choice === "yes" && vNeu === "yes", JSON.stringify({ vSetOk, vGespeichert, nachNeuladen: vNeu }));
+    await vSet("no");
+    const vNein = await cdp.evaluate<{ choice: string | null }>(vStored);
+    await vSet("");
+    const vAuto = await cdp.evaluate<{ choice: string | null; vision: string | null }>(vStored);
+    record(PUNKTE.find((x) => x.startsWith("V2"))!, vNein.choice === "no" && vAuto.choice === null && vAuto.vision === null, JSON.stringify({ vNein, vAuto }));
+
+    // --- I4: Import meldet einen gesperrten Eintrag, der neu automatisch benutzt würde ---------------------------------
+    console.log("\nI4 · Import-Meldung");
+    const iImport = async (url: string): Promise<{ result: unknown; notices: string[] }> => cdp.evaluate(`
+      for (const n of document.querySelectorAll(".notice")) n.remove();
+      const result = await app.plugins.plugins[${q(PLUGIN_ID)}].api.importEndpoints([{ url: ${q(url)} }], "embedding");
+      await new Promise((r) => setTimeout(r, 800));
+      return { result, notices: [...document.querySelectorAll(".notice")].map((n) => n.textContent) };
+    `);
+    const iSetze = async (gesperrt: boolean): Promise<void> => {
+      await cdp.evaluate(`
+        const p = app.plugins.plugins[${q(PLUGIN_ID)}].controller;
+        p.settings.endpoints = [{ id: "i-ep", label: "gui-smoke I", url: "http://127.0.0.1:9", provider: "openai", capabilities: ["chat"], enabled: true, neverFallback: ${String(gesperrt)} }];
+        await p.saveSettings();
+        return true;
+      `);
+    };
+    await iSetze(false);
+    const iFrei = await iImport("http://127.0.0.1:9");
+    await iSetze(true);
+    const iGesperrt = await iImport("http://127.0.0.1:9");
+    record(
+      PUNKTE.find((x) => x.startsWith("I4"))!,
+      iFrei.notices.every((n) => !n.includes("never stand in")) && iGesperrt.notices.some((n) => n.includes("gui-smoke I") && n.includes("never stand in")),
+      JSON.stringify({ iFrei, iGesperrt }),
+    );
+    await cdp.evaluate(`const p = app.plugins.plugins[${q(PLUGIN_ID)}].controller; p.settings.endpoints = window.__vBestand; await p.saveSettings(); return true;`);
+
+    // --- U1-U2: Überlauf der Einstellungen ------------------------------------------------------------------------------
+    if (settings) { closeSettings(cdp, settings); settings = null; }
+    const u = await messeAlleEinstellungsSeiten(cdp, PLUGIN_ID, { lage: "Desktop" });
+    zeichnePflicht(bilanz, PUNKTE.find((x) => x.startsWith("U1"))!, u.messung);
+    zeichnePflicht(bilanz, PUNKTE.find((x) => x.startsWith("U2"))!, u.gegenprobe);
 
     // --- X1-X2: data.json von außen (Obsidian Sync vom anderen Gerät), frisch geladen und noch ohne eigenes Speichern ----------
     console.log("\nX · data.json von außen");
