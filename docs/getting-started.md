@@ -1,3 +1,9 @@
+---
+plugin: llm-endpoint-manager
+bereich: tutorial
+summary: "This walk-through takes you from installing LLM Endpoint Manager to a first endpoint that shows Connected, with a token stored in the keychain."
+---
+
 # Getting started
 
 This walk-through takes you from installing LLM Endpoint Manager to a first endpoint that shows **Connected**, with a token stored in the keychain. It takes about five minutes and needs a model server you can reach — for example [LM Studio](https://lmstudio.ai) on the same machine (the [local LLM setup guide](https://jkaindl.de/uplink/llm-setup/) covers installing one).

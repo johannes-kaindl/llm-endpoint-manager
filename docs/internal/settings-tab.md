@@ -1,3 +1,9 @@
+---
+plugin: llm-endpoint-manager
+bereich: internal
+summary: "Herausgezogen aus AGENTS.md (CORE-AGENT-15); Lesen, bevor du src/vendor/kit-app/llm-endpoint-manager/obsidian/settings-tab.ts (Quelle: obsidian-kit src/apps/llm-endpoint-manager/) oder die Vorlagen-Knopfreihe anfasst."
+---
+
 # Einstellungs-Tab: Neuzeichnen, Fokus, Abos
 
 Herausgezogen aus `AGENTS.md` (CORE-AGENT-15); Lesen, bevor du `src/vendor/kit-app/llm-endpoint-manager/obsidian/settings-tab.ts` (Quelle: `obsidian-kit` `src/apps/llm-endpoint-manager/`) oder die Vorlagen-Knopfreihe anfasst.

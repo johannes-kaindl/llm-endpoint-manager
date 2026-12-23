@@ -1,3 +1,9 @@
+---
+plugin: llm-endpoint-manager
+bereich: internal
+summary: "Herausgezogen aus AGENTS.md (CORE-AGENT-15); Lesen, bevor du Presets, die Fähigkeit embedding, den Hinweis .lem-row-embed oder die Migration embeddingOnChatModels anfasst."
+---
+
 # Fähigkeit `embedding` und Modelltyp
 
 Herausgezogen aus `AGENTS.md` (CORE-AGENT-15); Lesen, bevor du Presets, die Fähigkeit `embedding`, den Hinweis `.lem-row-embed` oder die Migration `embeddingOnChatModels` anfasst.

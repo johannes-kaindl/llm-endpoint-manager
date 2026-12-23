@@ -1,3 +1,9 @@
+---
+plugin: llm-endpoint-manager
+bereich: internal
+summary: "Herausgezogen aus AGENTS.md (CORE-AGENT-15); Lesen, bevor du provider, transport, list()/resolve()/materialize() oder die Probe anfasst."
+---
+
 # Anbieter `anthropic` (Claude-API)
 
 Herausgezogen aus `AGENTS.md` (CORE-AGENT-15); Lesen, bevor du `provider`, `transport`, `list()`/`resolve()`/`materialize()` oder die Probe anfasst.

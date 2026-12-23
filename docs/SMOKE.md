@@ -1,3 +1,9 @@
+---
+plugin: llm-endpoint-manager
+bereich: internal
+summary: "Prüfpunkte des GUI-Smoke, den der Treiber gegen ein laufendes Obsidian fährt."
+---
+
 # GUI-Smoke — llm-endpoint-manager
 
 Faehrt die 28 Pruefpunkte (Soll-Liste `PUNKTE` im Treiber) gegen ein LAUFENDES Obsidian (CDP, CORE-TEST-02 b): Schluesselbund (A1-A5), API gegen einen im Treiber selbst laufenden Fake-Endpunkt (B1-B3), Restricted-Mode- Guard einer frischen Zweitinstanz (C1) und Aufräumprüfung (C2), Modellblock und Familie (D1-D3), Zusatzzeile (E1), Hilfe-Zeile (F1), Apple Intelligence (G1-G2), verwaiste Schlüssel (H1), Claude-API (I1-I3), Fokus und Scrollposition beim Neuzeichnen (J1-J2), Hinweis zu `embedding` an einem Chat-Modell (K1-K5). Treiber: `scripts/gui-smoke.ts`.

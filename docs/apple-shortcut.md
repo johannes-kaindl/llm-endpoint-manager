@@ -1,3 +1,9 @@
+---
+plugin: llm-endpoint-manager
+bereich: how-to
+summary: "This how-to gets the Apple Intelligence (on-device) endpoint working: chat through Apple's on-device model, run from the Shortcuts app, with no server and no network."
+---
+
 # Set up the Apple shortcut
 
 This how-to gets the **Apple Intelligence (on-device)** endpoint working: chat through Apple's on-device model, run from the Shortcuts app, with no server and no network. It needs iOS or macOS 26 or newer, with Apple Intelligence enabled on the device.

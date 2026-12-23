@@ -1,3 +1,9 @@
+---
+plugin: llm-endpoint-manager
+bereich: how-to
+summary: "This how-to adds Anthropic's Claude API as an endpoint, so plugins that know about Claude can use it."
+---
+
 # Use the Claude API
 
 This how-to adds Anthropic's Claude API as an endpoint, so plugins that know about Claude can use it. It needs an Anthropic API key (from the Anthropic Console); using the API is billed by Anthropic, not by this plugin.

@@ -1,3 +1,9 @@
+---
+plugin: llm-endpoint-manager
+bereich: how-to
+summary: "Each entry gives the message as it appears in the settings tab (English interface; the German texts are the same messages), the cause and what to do."
+---
+
 # Troubleshooting
 
 Each entry gives the message as it appears in the settings tab (English interface; the German texts are the same messages), the cause and what to do. Rows show the status messages as a tooltip on the status indicator.
