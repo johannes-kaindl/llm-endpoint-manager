@@ -1067,7 +1067,7 @@ async function main(): Promise<void> {
       await p.saveSettings();
       return true;
     `);
-    const vRow = `Array.from(root.querySelectorAll(".setting-item")).find((r) => r.querySelector(".setting-item-name")?.textContent === "smoke-vision-model")?.querySelectorAll("select")[1]`;
+    const vRow = `Array.from(root.querySelectorAll(".setting-item")).find((r) => r.querySelector(".setting-item-name")?.textContent === "smoke-vision-model")?.querySelector('select[aria-label="Reads images"], select[aria-label="Liest Bilder"]')`;
     const vStored = `const d = await app.plugins.plugins[${q(PLUGIN_ID)}].loadData(); const m = d.endpoints.find((e) => e.id === "v-ep")?.models?.find((x) => x.id === "smoke-vision-model"); return { choice: m?.visionChoice ?? null, vision: m?.vision ?? null };`;
     const vSet = async (v: string): Promise<boolean> => (await settings!.cdp.evaluate<{ ok: boolean }>(`const dd = ${settings!.el(vRow)}; if (!dd) return { ok: false }; dd.value = ${q(v)}; dd.dispatchEvent(new Event("change", { bubbles: true })); await new Promise((r) => setTimeout(r, 1000)); return { ok: true };`)).ok;
     const vValue = async (): Promise<string | null> => (await settings!.cdp.evaluate<{ v: string | null }>(`await new Promise((r) => setTimeout(r, 800)); const dd = ${settings!.el(vRow)}; if (dd) dd.scrollIntoView({ block: "center" }); return { v: dd ? dd.value : null };`)).v;
@@ -1093,11 +1093,16 @@ async function main(): Promise<void> {
 
     // --- I4: Import meldet einen gesperrten Eintrag, der neu automatisch benutzt würde ---------------------------------
     console.log("\nI4 · Import-Meldung");
+    // Die Meldung erscheint im aktiven Fenster: ein offenes Einstellungsfenster bekäme sie statt des Hauptfensters.
+    if (settings) { closeSettings(cdp, settings); settings = null; }
+    await schliesseEinstellungen(cdp);
+    await new Promise((r) => setTimeout(r, 800));
     const iImport = async (url: string): Promise<{ result: unknown; notices: string[] }> => cdp.evaluate(`
       for (const n of document.querySelectorAll(".notice")) n.remove();
       const result = await app.plugins.plugins[${q(PLUGIN_ID)}].api.importEndpoints([{ url: ${q(url)} }], "embedding");
       await new Promise((r) => setTimeout(r, 800));
-      return { result, notices: [...document.querySelectorAll(".notice")].map((n) => n.textContent) };
+      const docs = new Set([document, activeDocument]);
+      return { result, notices: [...docs].flatMap((d) => [...d.querySelectorAll(".notice")]).map((n) => n.textContent) };
     `);
     const iSetze = async (gesperrt: boolean): Promise<void> => {
       await cdp.evaluate(`
