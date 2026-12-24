@@ -75,6 +75,7 @@ const PUNKTE = [
   "X2 data.json von außen vor dem ersten eigenen Speichern: eine neuere Datei wird übernommen",
   "V1 Bild-Dropdown je Modellzeile: „ja“ wird als visionChoice gespeichert und steht nach dem Neuladen des Plugins noch da",
   "V2 Bild-Dropdown: „nein“ gespeichert, „automatisch“ entfernt das Feld aus data.json",
+  "S1 Sicherheit: eine Adresse mit Zugangsdaten wird nicht gespeichert, meldet sich und löst keine Anfrage aus",
   "I4 Import über die API: ein gesperrter Eintrag, der neu automatisch benutzt würde, löst die Meldung aus (Gegenprobe: Import ohne Sperre meldet nichts)",
   "U1 Kein waagrechter Überlauf in den Einstellungen (Desktop)",
   "U2 Überlauf-Gegenprobe wirkt",
@@ -1122,6 +1123,31 @@ async function main(): Promise<void> {
       JSON.stringify({ iFrei, iGesperrt }),
     );
     await cdp.evaluate(`const p = app.plugins.plugins[${q(PLUGIN_ID)}].controller; p.settings.endpoints = window.__vBestand; await p.saveSettings(); return true;`);
+
+    // --- S1: Adresse mit Zugangsdaten im Add-Feld (erfundene Werte) ------------------------------------------------------
+    console.log("\nS1 · Adresse mit Zugangsdaten");
+    const sStub = await startLlmStub({ models: ["s-modell"] });
+    const sHost = new URL(sStub.url).host;
+    const sUrl = `http://smoke-user:smoke-geheim@${sHost}`;
+    const sVorher = await cdp.evaluate<{ n: number }>(`const p = app.plugins.plugins[${q(PLUGIN_ID)}].controller; window.__sBestand = p.settings.endpoints; p.settings.endpoints = []; await p.saveSettings(); return { n: p.settings.endpoints.length };`);
+    settings = await reopenSettings(cdp, port, settings);
+    const sFeld = settings.el(`Array.from(root.querySelectorAll('input[aria-label="New endpoint address"], input[aria-label="Neue Endpunkt-Adresse"]'))[0]`);
+    const sTippe = await settings.cdp.evaluate<{ ok: boolean; wert: string; notices: string[] }>(`
+      const feld = ${sFeld};
+      if (!feld) return { ok: false, wert: "", notices: [] };
+      for (const d of [document, activeDocument]) for (const n of d.querySelectorAll(".notice")) n.remove();
+      feld.focus(); feld.value = ${q(sUrl)}; feld.dispatchEvent(new Event("input", { bubbles: true })); feld.blur();
+      await new Promise((r) => setTimeout(r, 2000));
+      return { ok: true, wert: feld.value, notices: [...new Set([document, activeDocument])].flatMap((d) => [...d.querySelectorAll(".notice")]).map((n) => n.textContent) };
+    `);
+    const sDaten = await cdp.evaluate<{ json: string }>(`return { json: JSON.stringify(await app.plugins.plugins[${q(PLUGIN_ID)}].loadData()) };`);
+    record(
+      PUNKTE.find((x) => x.startsWith("S1"))!,
+      sVorher.n === 0 && sTippe.ok && sTippe.notices.some((n) => /token/i.test(n ?? "")) && !sDaten.json.includes("smoke-geheim") && !sDaten.json.includes("smoke-user") && sStub.anfragen().length === 0,
+      JSON.stringify({ sTippe, gespeichert: sDaten.json.includes("smoke-geheim"), anfragen: sStub.anfragen().length }),
+    );
+    await sStub.stop();
+    await cdp.evaluate(`const p = app.plugins.plugins[${q(PLUGIN_ID)}].controller; p.settings.endpoints = window.__sBestand; await p.saveSettings(); return true;`);
 
     // --- U1-U2: Überlauf der Einstellungen ------------------------------------------------------------------------------
     if (settings) { closeSettings(cdp, settings); settings = null; }
