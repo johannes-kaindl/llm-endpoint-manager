@@ -1,5 +1,6 @@
-// vendored from obsidian-kit@0.161.0, src/pure/endpoint-source.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.164.6, src/pure/endpoint-source.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { hydrateEndpointSecrets, resolveActiveEndpointConfig, type EndpointConfig } from "./endpoint_config";
+import { mayCarryCredentials } from "./loopback";
 import type { SecretStore } from "./secrets";
 import { familyFromName, type BackendId, type FamilyId, type ModelFamilyId } from "./sampling-profiles";
 
@@ -12,6 +13,9 @@ export const LLM_ENDPOINT_MANAGER_PLUGIN_ID = "llm-endpoint-manager";
 export type Provider = "openai" | "ollama" | "a1111" | "comfy" | "apple-shortcuts" | "anthropic";
 export type Capability = "chat" | "embedding" | "vision" | "image";
 export type ApiErrorCode = "no-endpoint" | "not-found" | "disabled" | "secret-missing" | "unreachable";
+/** Grund in `EndpointSourceResult.reason`: die Codes des Managers, dazu `insecure-key` aus der lokalen Liste (Zeile mit Schlüssel über ungesichertes http zu einem anderen Gerät, ohne Freigabe:
+ *  `authHeaders` sendet den Schlüssel nicht, die Probe scheitert). Kein Manager-Code, deshalb nicht in `ApiErrorCode`. */
+export type SourceReason = ApiErrorCode | "insecure-key";
 /** Fehlerwert der Plugin-API v1. `message` ist seit Welle 37 ein **optionales** Feld (Entscheidung 2026-11-24, `docs/internal/decisions.md` „Zwei Vertragsfragen aus dem Crews-API-Design“; Angleichen an die sechs anderen Fehlerformen des Kits
  *  `audio-provider`, `describe-provider`, `image-gen-provider`, `ocr-provider`, `filename-sanitizer-source`, `pseudonymizer-source`, die `message: string` als Pflichtfeld tragen): der Manager füllt es, wo der Grund schon als Text vorliegt, eine ältere
  *  Fassung des Managers liefert `{ error }` allein. Anzeige, nicht tragend: wer verzweigt, liest `error`. Pflicht wäre ein v2 und ist bewusst nicht gewählt (additiv, kein Bruch für die Konsumenten). */
@@ -21,14 +25,15 @@ export interface ApiError { error: ApiErrorCode; message?: string }
  *  den Manager statt „it“, `unreachable` steht in derselben Tabelle. Der Manager ist ein fremdes Plugin: ein anderes Wort von dort ergibt
  *  `undefined` und wird nicht wiederholt. */
 export function endpointErrorSentence(code: string | undefined, capability: Capability = "chat"): string | undefined {
-  const sentences: Record<ApiErrorCode, string> = {
+  const sentences: Record<SourceReason, string> = {
     "no-endpoint": `the LLM Endpoint Manager offers no endpoint for ${capability}`,
     "not-found": "the chosen endpoint does not exist any more",
     disabled: "the chosen endpoint is switched off",
     "secret-missing": "the key of the chosen endpoint is missing in the keychain",
     unreachable: "the LLM Endpoint Manager did not answer",
+    "insecure-key": "the key is not sent unencrypted to this address",
   };
-  return code !== undefined && Object.prototype.hasOwnProperty.call(sentences, code) ? sentences[code as ApiErrorCode] : undefined;
+  return code !== undefined && Object.prototype.hasOwnProperty.call(sentences, code) ? sentences[code as SourceReason] : undefined;
 }
 /** `family` ist der Sampling-Schlüssel; `displayFamily` die Anzeige-Familie (kann `apple-fm` sein,
  *  das keinen Sampling-Schlüssel hat). Fehlt `displayFamily`, gilt `family` gespiegelt.
@@ -141,6 +146,10 @@ export interface EndpointSourceInput {
    *  ausdrückliche Wahl (`materialize`) und die wählbare Liste bleiben bei `transports`: so kennt „Automatisch“ einen Endpunkt nicht,
    *  den der Nutzer nur ausdrücklich wählen kann (`llm-connection` `transports.anthropic: "explicit"`). */
   autoTransports?: EndpointTransport[];
+  /** Kein Ersatz für eine ausdrückliche Wahl: liefert der Manager den Endpunkt aus `choice.endpointId` nicht (`disabled`, `not-found`, `secret-missing`), endet die Auflösung mit `config: null` und diesem
+   *  Grund, `manager.resolve` wird nicht gerufen. Gilt auch ohne Manager: eine gespeicherte Wahl ergibt dann `reason: "unreachable"` statt der lokalen Liste. Vorgabe aus: dann springt der automatische Endpunkt ein und `reason` begleitet ihn (ohne Manager: die lokale Liste). Für Konsumenten, die zusagen, dass Text nur an den gewählten Endpunkt
+   *  geht (ghostline). Ohne `choice.endpointId` („Automatisch“) wirkungslos. */
+  strictChoice?: boolean;
   backendOf?: (cfg: EndpointConfig) => Promise<BackendId | null>;
 }
 export interface EndpointSourceResult {
@@ -148,7 +157,7 @@ export interface EndpointSourceResult {
   config: EndpointConfig | null;
   /** Modell für den Aufruf: choice.model → defaultModel → "" (lokal: choice.model → Modell der Zeile → ""). */
   model: string;
-  reason?: ApiErrorCode;
+  reason?: SourceReason;
   family: FamilyId | null;
   familySource: "manager" | "name" | "none";
   /** Anzeige-Familie: Manager `displayFamily` > Manager `family` (gespiegelt) > Namensrater > fehlt. */
@@ -222,7 +231,7 @@ function localModelOf(choice: EndpointChoice | undefined, config: EndpointConfig
 }
 
 async function finish(
-  base: { kind: SourceKind; config: EndpointConfig | null; model: string; reason?: ApiErrorCode },
+  base: { kind: SourceKind; config: EndpointConfig | null; model: string; reason?: SourceReason },
   input: EndpointSourceInput,
   manager: { id?: unknown; backend?: BackendId; models?: ApiModelInfo[]; defaultModel?: string; transport?: EndpointTransport; shortcut?: ShortcutTransportConfig } | null,
 ): Promise<EndpointSourceResult> {
@@ -255,8 +264,13 @@ export async function resolveEndpointSource(
 ): Promise<EndpointSourceResult> {
   const { manager } = input;
   if (!manager) {
-    const config = await resolveActiveEndpointConfig(input.secrets && input.secretPrefix ? hydrateEndpointSecrets(input.local, input.secrets, input.secretPrefix) : input.local, ping);
-    return finish({ kind: "local", config, model: config ? localModelOf(input.choice, config) : "" }, input, null);
+    // `strictChoice` und eine gespeicherte Manager-Wahl: ohne Manager ginge der Text an die lokale Liste, also an einen nicht gewählten
+    // Endpunkt. Stattdessen kein Endpunkt, Grund `unreachable` (Quelle `manager`); heraus führt nur, den Manager zu aktivieren oder die Wahl zu verwerfen.
+    if (input.strictChoice === true && input.choice?.endpointId) return finish({ kind: "manager", config: null, model: "", reason: "unreachable" }, input, null);
+    const rows = input.secrets && input.secretPrefix ? hydrateEndpointSecrets(input.local, input.secrets, input.secretPrefix) : input.local;
+    const config = await resolveActiveEndpointConfig(rows, ping);
+    const blocked = !config && rows.some((r) => (r.apiKey?.trim() ?? "") !== "" && !mayCarryCredentials(r.url, r.allowInsecureHttp) && mayCarryCredentials(r.url, true));
+    return finish({ kind: "local", config, model: config ? localModelOf(input.choice, config) : "", ...(blocked ? { reason: "insecure-key" as const } : {}) }, input, null);
   }
   const optsFor = (transports: EndpointTransport[] | undefined) => input.caller || transports
     ? { ...(input.caller ? { caller: input.caller } : {}), ...(transports ? { transports } : {}) } : undefined;
@@ -270,6 +284,7 @@ export async function resolveEndpointSource(
       if (!("error" in m)) {
         return finish({ kind: "manager", config: m.config, model: modelOf(input.choice, m.defaultModel) }, input, m);
       }
+      if (input.strictChoice === true) return finish({ kind: "manager", config: null, model: "", reason: m.error }, input, null);
       reason = m.error;   // verwaiste Wahl → automatisch weiter, Grund mitteilen
     }
     // Ersatz für eine Wahl: „springt nie ein“ gilt unabhängig vom Listenplatz.

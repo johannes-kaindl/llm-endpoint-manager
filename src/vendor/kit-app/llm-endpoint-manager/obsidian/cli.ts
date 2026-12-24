@@ -1,9 +1,10 @@
-// vendored from obsidian-kit@0.161.0, src/apps/llm-endpoint-manager/obsidian/cli.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.164.6, src/apps/llm-endpoint-manager/obsidian/cli.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Die Befehle des Plugins am Obsidian-CLI (Vertrag: code-kit `cli-contract`, Anmeldung: obsidian-kit `cli-actions`). Jede Aktion übersetzt nur: Liste und
  *  Modelle kommen aus der Plugin-API v1, die Prüfung aus demselben Client wie die Zeile im Einstellungs-Tab, Kontextlänge und Modelltyp aus denselben
  *  Lesefunktionen wie deren Hinweise, die Reihenfolge aus derselben Funktion wie
  *  „Zuerst verwenden“. Keine Antwort trägt ein Token oder eine Adresse mit Zugangsdaten (`core/cli-view`); Token setzen und Endpunkte samt Token
  *  einlesen gibt es hier nicht. Die Texte sind Englisch und laufen nicht über die Sprachtexte des Plugins. */
+import { blockedAutomatic, newlyBlockedAutomatic } from "../core/reachability";
 import type { Plugin } from "obsidian";
 import { registerCliActions, type CliAction, type CliCall, type CliRegistration } from "../../../kit-obsidian/cli-actions";
 import { realClock } from "../../../kit-obsidian/clock";
@@ -238,6 +239,10 @@ async function moveToFront(host: EndpointManagerController, call: CliCall, write
   const data = { id, label: publicLabel(e.label), from_position: plan.index + 1, to_position: 1, order: plan.next.map((x) => x.id) };
   if (plan.index === 0) return { summary: `${nameOf(e)} is already first.`, effect: "unchanged", data };
   const details = plan.next.map((x, i) => `${i + 1}. ${nameOf(x)}`);
+  const token = (sid: string): string | null => host.secrets.get(sid);
+  for (const b of newlyBlockedAutomatic(blockedAutomatic(host.settings.endpoints, token), blockedAutomatic(plan.next, token))) {
+    details.push(`Note: ${publicLabel(b.label)} is set to never stand in; at the front it is used automatically for ${b.capability}.`);
+  }
   if (write) await host.moveToFront(id);
   return {
     summary: `${write ? "Moved" : "Would move"} ${nameOf(e)} from position ${plan.index + 1} to the front of the endpoint list in the plugin settings.`,

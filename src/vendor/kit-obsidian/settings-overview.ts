@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.161.0, src/obsidian/settings-overview.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.164.6, src/obsidian/settings-overview.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** settings-overview — die ganze Einstellungsseite aus benannten Bereichen (Einstellungs-Angleichung Runde 1, 2026-12-05).
  *
  *  Vertrag: `settingsOverviewDefinitions({ help, areas, lang?, layout? }) → SettingDefinitionItem[]`, das Ergebnis von `getSettingDefinitions()` im Ganzen.

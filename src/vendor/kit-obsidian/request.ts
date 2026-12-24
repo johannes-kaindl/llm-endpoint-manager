@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.161.0, src/obsidian/request.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.164.6, src/obsidian/request.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /**
  * `requestWithTimeout` (Welle 39, kw39b, Teil B): Obsidians `requestUrl` mit Frist und Fehler als Wert. Eine Anfrage liefert immer ein Ergebnis, nie einen Wurf:
  * `{ ok: true, status, headers, text, arrayBuffer, json() }` für 2xx, sonst `{ ok: false, kind, status, message, headers, text }` mit `kind`
@@ -45,7 +45,7 @@
  * Ungemessen: Mobil (iOS, Android).
  */
 import { requestUrl, type RequestUrlParam, type RequestUrlResponse } from "obsidian";
-import { createSafeRedirectRequest, hasCredentials } from "./safe-redirect-request";
+import { createSafeRedirectRequest, hasCredentials, TransportError, type TransportErrorCode } from "./safe-redirect-request";
 import { withTimeout, type TimeoutTimers } from "../kit/timeout";
 import { errorMessage } from "../kit/error-message";
 import { isSecretName, redactKeys, redactText } from "../kit/redact";
@@ -79,6 +79,9 @@ export interface RequestFailure {
   message: string;
   headers: Record<string, string>;
   readonly text: string;
+  /** Nur bei `network` aus dem sicheren Weiterleitungs-Weg: stabile Kennung neben der Meldung, `args` wie bei {@link TransportError}. */
+  code?: TransportErrorCode;
+  args?: readonly string[];
 }
 
 export type RequestResult = RequestOk | RequestFailure;
@@ -161,7 +164,10 @@ export async function requestWithTimeout(params: RequestUrlParam, opts: RequestW
     // `.then(ok, fehler)` hängt an der Anfrage selbst: auch eine Ablehnung NACH der Frist ist so behandelt und taucht nie als unbehandelte Ablehnung auf.
     work = Promise.resolve(send(p)).then(
       (res) => (res.status >= 200 && res.status < 300 ? success(res) : failure("http", `HTTP ${res.status}`, p, res)),
-      (err: unknown) => failure("network", errorMessage(err), p),
+      (err: unknown) => {
+        const result = failure("network", errorMessage(err), p);
+        return err instanceof TransportError ? Object.assign(result, { code: err.code, args: err.args }) : result;
+      },
     );
   } catch (err) {
     // Synchroner Wurf vor jeder Promise (ungültige URL).

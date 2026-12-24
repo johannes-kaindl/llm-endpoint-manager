@@ -1,4 +1,5 @@
-// vendored from obsidian-kit@0.161.0, src/apps/llm-endpoint-manager/core/model.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.164.6, src/apps/llm-endpoint-manager/core/model.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+import { nonEmptyTrimmed } from "../../../kit/read-value";
 import { arrayThen, validateSettings } from "../../../kit/settings_schema";
 import { isRecord } from "../../../kit/is-record";
 import type { EndpointConfig } from "../../../kit/endpoint_config";
@@ -21,6 +22,9 @@ export type _AlleCapabilityAbgedeckt = Exclude<Capability, (typeof CAPABILITIES)
 export const _pruefeProvider: _AlleProviderAbgedeckt = true;
 export const _pruefeCapability: _AlleCapabilityAbgedeckt = true;
 
+/** Modellzeile, wie sie in data.json liegt: der API-Vertrag plus die Wahl des Nutzers zu „liest Bilder“. */
+export type StoredModel = ApiModelInfo & { visionChoice?: "yes" | "no" };
+
 /** Ein Endpunkt des Managers. `extends EndpointConfig`, damit der Kit-Listen-Editor
  *  (buildEndpointList<T>) URL, Reihenfolge und Modell unverändert bedient — `model` ist hier das
  *  Default-Modell des Endpunkts (Spec nennt es nach außen `defaultModel`). `apiKey` ist im
@@ -33,7 +37,7 @@ export interface ManagedEndpoint extends EndpointConfig {
   enabled: boolean;
   secretId?: string;
   backend?: BackendId;
-  models?: ApiModelInfo[];
+  models?: StoredModel[];
   /** Additiv, Opt-in (Spec § Baustein 2): fehlt das Feld, ist der Endpunkt `"http"` wie bisher.
    *  `shortcut` ist nur bei `transport: "shortcuts"` gesetzt. */
   transport?: EndpointTransport;
@@ -87,9 +91,7 @@ export function labelFromUrl(url: string): string {
   }
 }
 
-function str(v: unknown): string {
-  return typeof v === "string" ? v.trim() : "";
-}
+const str = (v: unknown): string => nonEmptyTrimmed(v) ?? "";
 
 function backendOf(raw: unknown): BackendId | undefined {
   return typeof raw === "string" && (BACKEND_IDS as readonly string[]).includes(raw) ? (raw as BackendId) : undefined;
@@ -109,6 +111,8 @@ function modelsOf(raw: unknown): ApiModelInfo[] | undefined {
     if (typeof o.displayFamily === "string" && (MODEL_FAMILY_IDS as readonly string[]).includes(o.displayFamily)) row.displayFamily = o.displayFamily as ModelFamilyId;
     const alias = str(o.aliasOf);
     if (alias && alias !== id) row.aliasOf = alias;
+    // Die Wahl des Nutzers (ja/nein) steht als `visionChoice`; „automatisch“ ist das fehlende Feld, die abgeleitete `vision` steht nie in data.json.
+    if (o.visionChoice === "yes" || o.visionChoice === "no") (row as StoredModel).visionChoice = o.visionChoice;
     out.push(row);
   }
   return out;

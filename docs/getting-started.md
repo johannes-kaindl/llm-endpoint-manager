@@ -48,7 +48,7 @@ If the field is locked and says **Keychain not available — tokens cannot be st
 
 ## 6. Look at the models
 
-Scroll to **Models**. For each endpoint the plugin lists the models the server reports. For a model you can pick a **Family** — a suggestion such as *Suggested: gpt-oss* is offered from the name — and fill in **Another spelling of** when the same model appears under two ids and plugins should send one of them. The **Backend** dropdown, with the **Detect** button, names the server software; **Detect** only reads and never loads a model.
+Scroll to **Models**. For each endpoint the plugin lists the models the server reports. For a model you can pick a **Family** — a suggestion such as *Suggested: gpt-oss* is offered from the name — set **Images** to yes or no if the automatic guess about reading images is wrong, and fill in **Another spelling of** when the same model appears under two ids and plugins should send one of them. The **Backend** dropdown, with the **Detect** button, names the server software; **Detect** only reads and never loads a model.
 
 ## 7. See who uses it
 

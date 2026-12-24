@@ -1,4 +1,7 @@
-// vendored from obsidian-kit@0.161.0, src/apps/llm-endpoint-manager/core/list-ops.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.164.6, src/apps/llm-endpoint-manager/core/list-ops.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+import { needsInsecureHttpOptIn } from "../../../kit/endpoint_config";
+import { HIDDEN_ADDRESS } from "../../../kit/redact";
+import { urlCarriesCredentials } from "../../../kit/endpoint_diagnostics";
 import { normalizeEndpoint } from "../../../kit/endpoint";
 import type { EndpointConfig } from "../../../kit/endpoint_config";
 import type { ImportResult } from "./api-types";
@@ -38,6 +41,20 @@ export function dropStaleInsecureOptIn(before: readonly ManagedEndpoint[], after
   });
 }
 
+/** Adresse ohne Schema: `http://` für diesen Rechner, sonst `https://`. */
+function withScheme(url: string): string {
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(url)) return url;
+  return needsInsecureHttpOptIn(`http://${url}`) ? `https://${url}` : `http://${url}`;
+}
+
+/** Rechner und Port ohne Schema und Pfad; 80 und 443 zählen wie kein Port. */
+function hostOf(url: string): string | null {
+  try {
+    const u = new URL(url.includes("://") ? url : `http://${url}`);
+    return u.port === "" || u.port === "80" || u.port === "443" ? u.hostname : u.host;
+  } catch { return null; }
+}
+
 export interface ImportOutcome {
   endpoints: ManagedEndpoint[];
   result: ImportResult;
@@ -60,10 +77,15 @@ export function importEndpoints(
   const secrets: ImportOutcome["secrets"] = [];
   const seen = new Set<string>();
   for (const raw of incoming) {
-    const url = raw?.url?.trim() ?? "";
-    if (!url) { result.skipped.push("(leer)"); continue; }
+    const given = raw?.url?.trim() ?? "";
+    if (!given) { result.skipped.push("(leer)"); continue; }
+    const url = withScheme(given);
     const key = normalizeEndpoint(url);
-    if (seen.has(key)) { result.skipped.push(labelFromUrl(url)); continue; }
+    // Eine Adresse mit Zugangsdaten erscheint nirgends im Ergebnis: ein nicht zerlegbares `labelFromUrl` gäbe sie roh zurück.
+    // Geprüft wird auch die getippte Fassung: `withScheme` setzt vor `http:/…` ein zweites Schema und verdeckt die Zugangsdaten.
+    const carries = urlCarriesCredentials(given) || urlCarriesCredentials(url);
+    const shown = carries ? HIDDEN_ADDRESS : labelFromUrl(url);
+    if (seen.has(key)) { result.skipped.push(shown); continue; }
     seen.add(key);
     const token = raw.apiKey?.trim() ?? "";
     const found = endpoints.find((e) => normalizeEndpoint(e.url) === key);
@@ -77,12 +99,17 @@ export function importEndpoints(
       result.merged.push(found.label);
       continue;
     }
+    // Neue Adressen mit Zugangsdaten werden nicht übernommen (sie stünden im Klartext in `data.json`); zusammengeführt wird nur,
+    // was der Bestand schon trägt. Der Verbraucher behält seine eigene Liste, der Eintrag zählt als übersprungen.
+    if (carries) { result.skipped.push(HIDDEN_ADDRESS); continue; }
     const id = mint();
     const entry: ManagedEndpoint = { id, label: labelFromUrl(url), url: key, provider: "openai", capabilities: [cap], enabled: true };
     const model = raw.model?.trim();
     if (model) entry.model = model;
-    // Ein importierter Cloud-Zugang bekommt „springt nie ein“ vorgewählt wie ein von Hand angelegter.
-    if (/^(https?:\/\/)?api\.anthropic\.com(\/|:|$)/i.test(key)) entry.neverFallback = true;
+    // Ein importierter Cloud-Zugang bekommt „springt nie ein“ vorgewählt wie ein von Hand angelegter, und eine andere Schreibweise
+    // eines gesperrten Dienstes (Schema, Pfad, Groß-/Kleinschreibung, Standard-Port) erbt die Sperre.
+    const host = hostOf(key);
+    if (host === "api.anthropic.com" || endpoints.some((e) => e.neverFallback === true && hostOf(e.url) === host)) entry.neverFallback = true;
     if (token) { const sid = secretIdOf(id); secrets.push({ secretId: sid, value: token }); entry.secretId = sid; }
     endpoints.push(entry);
     result.added.push(entry.label);
