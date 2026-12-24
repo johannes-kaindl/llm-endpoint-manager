@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.18.0] — 2026-12-24
+
 ### Added
 
 - Each model can be marked as reading images or not (**Images** next to the model: automatic, yes or no). Plugins and the command line get your choice instead of the value derived from the name.
