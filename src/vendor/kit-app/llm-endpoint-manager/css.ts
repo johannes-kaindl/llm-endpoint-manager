@@ -1,6 +1,7 @@
-// vendored from obsidian-kit@0.161.0, src/apps/llm-endpoint-manager/css.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.164.6, src/apps/llm-endpoint-manager/css.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+import { DROPDOWN_MEASURE_CSS } from "../../kit-obsidian/dropdown-measure";
 /** Das Stylesheet des Managers (Präfix `lem-` plus die Zusatzzeile `okit-ep-extra` der Endpunkt-Liste): nur Theme-Variablen, kein `!important`, kein `:has()`. Das Plugin setzt `styles.css` aus `ENDPOINT_LIST_CSS` und dieser Konstante zusammen (Store-Artefakt). */
-export const LLM_ENDPOINT_MANAGER_CSS = `/* Zusatzzeile je Endpunkt (Label, Protokoll, Fähigkeiten, aktiv) — okit-ep-extra kommt aus dem Kit. */
+export const LLM_ENDPOINT_MANAGER_CSS = DROPDOWN_MEASURE_CSS + `/* Zusatzzeile je Endpunkt (Label, Protokoll, Fähigkeiten, aktiv) — okit-ep-extra kommt aus dem Kit. */
 .okit-ep-extra .setting-item { border: none; padding: 4px 0; }
 /* Obsidian 1.13+ zieht die Trennlinie jeder Einstellungszeile als ::before (Rand oben, links/rechts eingerückt). In der Zusatzzeile
    eines Endpunkts hing sie an jedem der schmalen Einträge und ergab kurze, ungleich lange Striche über Protokoll und „Aktiv“; die

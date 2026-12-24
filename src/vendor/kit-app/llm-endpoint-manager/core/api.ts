@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.161.0, src/apps/llm-endpoint-manager/core/api.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.164.6, src/apps/llm-endpoint-manager/core/api.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { createSignal } from "../../../kit/typed-emitter";
 import { createModelListCache } from "../../../kit/model-list-cache";
 import { redactKeys } from "../../../kit/redact";
@@ -10,6 +10,7 @@ import { LLM_ENDPOINT_MANAGER_API_VERSION, type ApiEndpoint, type ApiError, type
 import { byTransport } from "./list-ops";
 import { withVision } from "./model-rows";
 import { byCapability, importEndpoints } from "./list-ops";
+import { blockedAutomatic, newlyBlockedAutomatic, type BlockedAuto } from "./reachability";
 import { toPersisted, type Capability, type ManagedEndpoint, type ManagerSettings, type Provider } from "./model";
 import { createReachabilityCache, materializable, materialize, resolveFirst, type Materialized, type ReachabilityCache } from "./reachability";
 
@@ -21,6 +22,8 @@ export interface CallerRecord { caller: string; capability?: Capability; at: num
 const CALLER_RING = 50;
 
 export interface ApiDeps {
+  /** Meldet dem Nutzer, dass ein gesperrter Eintrag durch eine Änderung jetzt von selbst benutzt wird (`newlyBlockedAutomatic`). */
+  blockedNowAutomatic?(entries: BlockedAuto[]): void;
   settings(): ManagerSettings;
   /** Schreibt den neuen Zustand (Import). Der Aufrufer persistiert; die API mutiert nichts still. */
   replaceSettings(next: ManagerSettings): Promise<void>;
@@ -118,7 +121,13 @@ export function createManagerApi(deps: ApiDeps): ManagerApiHandle {
       return "error" in r ? r : r.models;
     },
     async importEndpoints(eps: EndpointConfig[], capability) {
+      const before = blockedAutomatic(deps.settings().endpoints, token);
       const out = importEndpoints(deps.settings().endpoints, eps, capability, () => deps.mint(), (sid) => deps.secrets.has(sid));
+      // Auch bei gescheitertem Schlüsselbund melden: die Liste ist dann schon gespeichert.
+      const tell = (): void => {
+        const fresh = newlyBlockedAutomatic(before, blockedAutomatic(deps.settings().endpoints, token));
+        if (fresh.length > 0) deps.blockedNowAutomatic?.(fresh);
+      };
       // Reihenfolge bewusst: erst die Settings persistieren (secretId-Zuordnung steht damit fest),
       // DANN die Secrets schreiben — scheitert das Secret-Schreiben, verweist trotzdem kein Eintrag
       // auf ein Token, das nie im Schlüsselbund landete (umgekehrt wäre ein Secret verwaist, wenn
@@ -135,11 +144,13 @@ export function createManagerApi(deps: ApiDeps): ManagerApiHandle {
         for (const s of out.secrets) deps.secrets.set(s.secretId, s.value);
       } catch (err) {
         notifyChanged();
+        tell();
         // Der Grund kommt aus einem fremden Wurf und könnte den Wert wiederholen: Tokens maskieren.
         const reason = redactKeys(errorMessage(err), out.secrets.map((s) => s.value));
         return { error: "secret-missing", message: `the token could not be written to the keychain: ${reason}` } satisfies ApiError;
       }
       notifyChanged();
+      tell();
       return out.result satisfies ImportResult;
     },
     on(_event, cb) { return changed.on(() => { cb(); }); },

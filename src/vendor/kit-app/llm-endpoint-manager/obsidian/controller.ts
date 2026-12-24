@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.161.0, src/apps/llm-endpoint-manager/obsidian/controller.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.164.6, src/apps/llm-endpoint-manager/obsidian/controller.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { Notice, type App, type Plugin } from "obsidian";
 import { t } from "../../../kit/i18n";
 import { MemorySecretStore, type SecretStore } from "../../../kit/secrets";
@@ -6,6 +6,7 @@ import { obsidianSecretStore, secretStorageAvailable } from "../../../kit-obsidi
 import { createShortcutsBridge, type ShortcutsBridge } from "../../../kit-obsidian/shortcuts-bridge";
 import type { CliRegistration } from "../../../kit-obsidian/cli-actions";
 import { createManagerApi, type ManagerApiHandle } from "../core/api";
+import { blockedAutomatic, newlyBlockedAutomatic, type BlockedAuto } from "../core/reachability";
 import { LLM_ENDPOINT_MANAGER_PLUGIN_ID, type ManagerApi } from "../core/api-types";
 import { orphanSecretIds } from "../core/list-ops";
 import { configuredModelNames, loadSettings, newId, secretIdOf, toPersisted, type ManagedEndpoint, type ManagerSettings } from "../core/model";
@@ -52,6 +53,7 @@ export class EndpointManagerController {
       listModels: (m, provider) => listModels(m.config, provider, PROBE_TIMEOUT_MS, configuredModelNames(m.ep)),
       now: () => Date.now(),
       mint: newId,
+      blockedNowAutomatic: (entries) => { this.tellBlocked(entries); },
     });
     // Sofort setzen: sobald das Plugin-Objekt in app.plugins.plugins auftaucht, soll `api` da sein.
     // Sofort auch am Plugin-Objekt: Nachbar-Plugins lesen `app.plugins.plugins["llm-endpoint-manager"].api`.
@@ -76,6 +78,7 @@ export class EndpointManagerController {
       const m = materialize(ep, token);
       return "error" in m ? Promise.resolve("unknown") : loadLmStudioModelKind(m.config, ep.provider);
     });
+    const before = blockedAutomatic(this.settings.endpoints, token);
     const done: string[] = [];
     for (const after of r.endpoints) {
       const live = this.settings.endpoints.find((e) => e.id === after.id);
@@ -88,6 +91,12 @@ export class EndpointManagerController {
     if (r.complete) this.settings.migrations = { ...this.settings.migrations, embeddingOnChatModels: true };
     await this.saveSettings();
     if (done.length > 0) new Notice(t("notice.embeddingDropped", done.join(", ")), 20000);
+    this.tellBlocked(newlyBlockedAutomatic(before, blockedAutomatic(this.settings.endpoints, token)));
+  }
+
+  /** Ein gesperrter Eintrag, der durch eine nicht selbst vorgenommene Änderung jetzt von selbst benutzt wird. */
+  private tellBlocked(entries: BlockedAuto[]): void {
+    for (const e of entries) new Notice(t("notice.blockedNowAutomatic", e.label, t(`cap.${e.capability}`)), 20000);
   }
 
   /** `data.json` wurde von außen geschrieben (Kit `external-settings` liest, sonst überschreibt der nächste Speichervorgang die fremde Änderung,

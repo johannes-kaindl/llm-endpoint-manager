@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.161.0, src/pure/endpoint-origin.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.164.6, src/pure/endpoint-origin.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Zeigen zwei Endpunkt-Adressen auf denselben Ort (Schema, Host, Port)? Eine Adresse ohne Schema zählt als `http`. Eine unlesbare Adresse ist
  *  nie derselbe Ort. Anlass: Die Freigabe „Schlüssel unverschlüsselt ins Heimnetz“ (`allowInsecureHttp`) gilt für den freigegebenen Ort, nicht für den Listeneintrag. */
 export function sameEndpointOrigin(a: string, b: string): boolean {

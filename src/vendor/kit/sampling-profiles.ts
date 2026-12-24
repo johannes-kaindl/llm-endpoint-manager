@@ -1,4 +1,4 @@
-// vendored from code-kit@0.131.0, src/ts/pure/sampling-profiles.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.140.0, src/ts/pure/sampling-profiles.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Request profiles for local and hosted LLM backends: which sampling values, which
  *  reasoning_effort and which minimum token budget a plugin sends, per model family × mode,
  *  and which of those fields a backend actually honours.
@@ -76,6 +76,8 @@ export interface BackendThinking {
   canTurnOff?: boolean;
   effort?: Partial<Record<ThinkingLevel, Sourced<string>>>;
   reserve?: Partial<Record<ThinkingLevel, Sourced<number>>>;
+  /** What one mode changes on top of this backend: for a request shape that was measured to behave differently. */
+  byMode?: Partial<Record<ModeId, Omit<BackendThinking, "byMode">>>;
 }
 
 export interface ModeProfile { temperature: Sourced<number>; thinking: ThinkingLevel }
@@ -122,6 +124,7 @@ const QWEN38_CARD = "model card Qwen/Qwen3.8-27B (retrieved 2026-09-20)";
 const QWEN_GREEDY = "Qwen docs quickstart (Qwen3): no greedy decoding while thinking; transferred, supported by harness night run 2026-09-19";
 const HARNESS = "llm-benchmark-harness night run 2026-09-19, max reasoning tokens per level, rounded up";
 const GEMMA_LMS = "kitcc-w22 2026-10-14, google/gemma-4-e4b on LM Studio (one model size): none ignored, thought in content; low/minimal/medium/high/no field think into reasoning_content; google/gemma-4-e2b writes the thought into content at none as well (kit round W40 2026-12-02)";
+const GEMMA_LMS_COMPLETE = "kit round W50 2026-12-24, google/gemma-4-e4b and -31b on LM Studio, short continuations with a stop and 40 tokens: none 5/5 with text and no reasoning, low 2/5 and 0/5; chat, long answers and e2b unmeasured";
 const LMS_EFFORT = "llm-setup 2026-09-18, reasoning tokens none 0 / low 226 / medium 251 / xhigh 930";
 const QWEN36_LMS = "koda-w30 2026-11-03 (one run per level) and kit round 2026-11-14 (three runs per level, one longer question, no tool), qwen/qwen3.6-35b-a3b on LM Studio (MLX 4bit), characters of reasoning_content: none 0/0/0 · low 14132/9673/11649 · medium 4864/7613/4667 · high 8338/16423/5656";
 const QWEN36_LMS_OFF = `${QWEN36_LMS}; none switches thinking off (0 characters in 3 of 3 runs)`;
@@ -189,6 +192,7 @@ export const FAMILIES: Record<FamilyId, FamilyProfile> = {
         canTurnOff: false,
         effort: { off: ms("low", GEMMA_LMS) },
         reserve: { off: u(1024, "thinks at the level of low when off (" + GEMMA_LMS + "); reserve of low") },
+        byMode: { complete: { canTurnOff: true, effort: { off: ms("none", GEMMA_LMS_COMPLETE) }, reserve: { off: m(0, GEMMA_LMS_COMPLETE) } } },
       },
     },
   },
@@ -365,10 +369,10 @@ const UNKNOWN_RESERVE: Record<ThinkingLevel, Sourced<number>> = {
 };
 
 /** The thinking table of a family on one backend: the family's own, with what that backend changes laid over it
- *  (gemma 4 on LM Studio: `none` is ignored, so `off` is `low` and `canTurnOff` is false). `backend` absent = the
- *  family as such. A new top-level object, but the `Sourced` entries are the tables' own (and the generic table of an unknown
+ *  (gemma 4 on LM Studio: `none` is ignored, so `off` is `low` and `canTurnOff` is false; in mode `complete` it can be
+ *  turned off). `backend` absent = the family as such, `mode` absent = no mode-specific change. A new top-level object, but the `Sourced` entries are the tables' own (and the generic table of an unknown
  *  family is shared): read, do not change them. */
-export function familyThinking(family: FamilyId, backend: BackendId | undefined): {
+export function familyThinking(family: FamilyId, backend: BackendId | undefined, mode?: ModeId): {
   effort: Record<ThinkingLevel, Sourced<string>>;
   canTurnOff: boolean;
   reserve: Record<ThinkingLevel, Sourced<number>>;
@@ -377,10 +381,11 @@ export function familyThinking(family: FamilyId, backend: BackendId | undefined)
   if (!isKnownFamily(family)) return { effort: UNKNOWN_EFFORT, canTurnOff: true, reserve: UNKNOWN_RESERVE };
   const fam = FAMILIES[family];
   const over = backend !== undefined && isKnownBackend(backend) ? fam.byBackend?.[backend] : undefined;
+  const inMode = mode === undefined ? undefined : over?.byMode?.[mode];
   return {
-    effort: { ...fam.effort, ...over?.effort },
-    canTurnOff: over?.canTurnOff ?? fam.canTurnOff,
-    reserve: { ...fam.reserve, ...over?.reserve },
+    effort: { ...fam.effort, ...over?.effort, ...inMode?.effort },
+    canTurnOff: inMode?.canTurnOff ?? over?.canTurnOff ?? fam.canTurnOff,
+    reserve: { ...fam.reserve, ...over?.reserve, ...inMode?.reserve },
   };
 }
 
@@ -456,7 +461,7 @@ const CLAUDE_OTHER: Pick<ClaudeModelLevels, "levels" | "defaultLevel"> = { level
  *
  *  Nothing here imports `capabilities.ts` (that module imports this one): the table patterns are the recognition. */
 export function thinkingLevels(
-  family: FamilyId | null, backend: BackendId, model?: string,
+  family: FamilyId | null, backend: BackendId, model?: string, mode?: ModeId,
 ): { levels: readonly ThinkingLevel[]; defaultLevel: ThinkingLevel | null } {
   const none = { levels: [] as readonly ThinkingLevel[], defaultLevel: null };
   if (family === null) return backend === "lmstudio" || backend === "openwebui" ? { levels: GENERIC_LEVELS, defaultLevel: null } : none;
@@ -467,7 +472,7 @@ export function thinkingLevels(
     const { levels, defaultLevel } = row ?? CLAUDE_OTHER;
     return { levels, defaultLevel };
   }
-  const { canTurnOff, effort } = familyThinking(family, backend);
+  const { canTurnOff, effort } = familyThinking(family, backend, mode);
   if (canTurnOff) return { levels: LOCAL_LEVELS, defaultLevel: null };
   // A family that cannot be turned off and sends `minimal` for `off` (gpt-oss): that state gets its own name, the lowest level.
   return { levels: effort.off.value === "minimal" ? MINIMAL_LEVELS : LOCAL_LEVELS.slice(1), defaultLevel: null };
@@ -490,9 +495,9 @@ const isLevelValue = (v: unknown): v is ThinkingLevel => typeof v === "string" &
  *  - any other level not on the list: the nearest one by distance in {@link THINKING_LEVELS}, a tie goes to the LOWER (cheaper) one
  *    (`xhigh` between `high` and `max` on Opus 4.6 becomes `high`). */
 export function resolveThinkingLevel(
-  stored: ThinkingLevel | undefined, family: FamilyId | null, backend: BackendId, model?: string,
+  stored: ThinkingLevel | undefined, family: FamilyId | null, backend: BackendId, model?: string, mode?: ModeId,
 ): ThinkingLevel {
-  const { levels, defaultLevel } = thinkingLevels(family, backend, model);
+  const { levels, defaultLevel } = thinkingLevels(family, backend, model, mode);
   const given = isLevelValue(stored) ? stored : undefined;
   if (levels.length === 0) return given ?? "off";
   if (given !== undefined && levels.includes(given)) return given;
@@ -571,11 +576,11 @@ export function resolveRequestParams(rawInput: ResolveInput): ResolvedRequest {
   const backend: BackendId = backendKnown ? rawInput.backend : "unknown";
   const family: FamilyId | null = familyKnown ? (rawInput.family ?? null) : null;
   // With a model, the stored level is clamped to that model's list first; every later step (floor, effort, reserve) sees the clamped one.
-  const thinking = rawInput.model === undefined ? rawInput.thinking : resolveThinkingLevel(rawInput.thinking, family, backend, rawInput.model);
+  const thinking = rawInput.model === undefined ? rawInput.thinking : resolveThinkingLevel(rawInput.thinking, family, backend, rawInput.model, rawInput.mode);
   const input: ResolveInput = { ...rawInput, backend, family, thinking };
   const fallback: ("backend" | "family")[] = [...(backendKnown ? [] : ["backend" as const]), ...(familyKnown ? [] : ["family" as const])];
   const fam = input.family ? FAMILIES[input.family] : null;
-  const think = input.family ? familyThinking(input.family, input.backend) : null;
+  const think = input.family ? familyThinking(input.family, input.backend, input.mode) : null;
   const thinkingOn = input.thinking !== "off";
   const ov = input.overrides ?? {};
   const candidates = new Map<FieldId, Candidate | "unknown-family" | "no-value">();

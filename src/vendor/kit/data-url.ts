@@ -1,4 +1,4 @@
-// vendored from code-kit@0.131.0, src/ts/pure/data-url.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.140.0, src/ts/pure/data-url.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Origin: koda-agent `src/core/tools/images.ts` (header: "taken over from slide-deck/src/adapter.ts, 2026-09-30") and
 // slide-deck `src/adapter.ts` — the same 8 lines twice, differing only in the table (koda-agent leaves out SVG). Also
 // replaces the inline versions in obsidian-letterhead (`src/obsidian/main.ts:238`), local-image-generator
@@ -138,4 +138,10 @@ export function dataUrlToBytes(dataUrl: string): Uint8Array {
 export function binaryToDataUrl(buf: ArrayBuffer | Uint8Array, ext: string): string {
   const bytes = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
   return `data:${mimeForExtension(ext) ?? "application/octet-stream"};base64,${bytesToBase64(bytes)}`;
+}
+
+/** The payload of a data URL: everything after the first comma (the whole text when there is none). Nothing is checked or decoded
+ *  (use {@link dataUrlToBytes} for that). From local-image-generator `obsidian/png.ts` (Welle 50). */
+export function base64OfDataUrl(dataUrl: string): string {
+  return dataUrl.slice(dataUrl.indexOf(",") + 1);
 }

@@ -1,7 +1,7 @@
-// vendored from obsidian-kit@0.161.0, src/apps/llm-endpoint-manager/core/reachability.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.164.6, src/apps/llm-endpoint-manager/core/reachability.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { normalizeEndpoint } from "../../../kit/endpoint";
 import type { EndpointConfig } from "../../../kit/endpoint_config";
-import type { Capability, EndpointTransport, ManagedEndpoint } from "./model";
+import { CAPABILITIES, type Capability, type EndpointTransport, type ManagedEndpoint } from "./model";
 
 export const REACHABILITY_TTL_MS = 30_000;
 
@@ -71,6 +71,27 @@ export function materializable(ep: ManagedEndpoint, transports?: EndpointTranspo
  *  keine Rolle — sonst schickte ein Aus oder ein fehlendes Token Vault-Inhalte doch an ihn. Die ausdrückliche Wahl (`materialize`) ist kein Einspringen. */
 export function standsInBlocked(eps: ManagedEndpoint[], index: number, cap: Capability): boolean {
   return eps[index]?.neverFallback === true && eps.slice(0, index).some((e) => e.capabilities.includes(cap));
+}
+
+export interface BlockedAuto { id: string; label: string; capability: Capability }
+
+/** Gesperrte Einträge („springt nie ein“), die `resolve()` von selbst wählen kann: erster Träger der Fähigkeit, eingeschaltet, mit Token, über
+ *  `resolve` wählbar (auch mit dem Opt-in für `anthropic`). Erreichbarkeit zählt nicht. */
+export function blockedAutomatic(eps: ManagedEndpoint[], token: (secretId: string) => string | null): BlockedAuto[] {
+  const out: BlockedAuto[] = [];
+  for (const capability of CAPABILITIES) {
+    for (const [i, ep] of eps.entries()) {
+      if (!ep.neverFallback || !ep.capabilities.includes(capability) || standsInBlocked(eps, i, capability)) continue;
+      if (!autoResolvable(ep, ["http", "anthropic"]) || "error" in materialize(ep, token)) continue;
+      out.push({ id: ep.id, label: ep.label, capability });
+    }
+  }
+  return out;
+}
+
+/** Was nach einer Änderung neu dazugekommen ist: Eintrag und Fähigkeit, die vorher nicht von selbst benutzt wurden. */
+export function newlyBlockedAutomatic(before: BlockedAuto[], after: BlockedAuto[]): BlockedAuto[] {
+  return after.filter((a) => !before.some((b) => b.id === a.id && b.capability === a.capability));
 }
 
 /** Erster erreichbarer, aktivierter Eintrag mit der Fähigkeit, in Listenreihenfolge. Einträge mit

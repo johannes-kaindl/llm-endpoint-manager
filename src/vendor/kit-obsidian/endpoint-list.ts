@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.161.0, src/obsidian/endpoint-list.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.164.6, src/obsidian/endpoint-list.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /* Geordneter Endpunkt-Fallback-Listen-Editor: eine Setting-Zeile je Endpunkt (URL ·
  * Schlüssel · Modell-Override · „zuerst verwenden" · entfernen) plus Adder-Zeile,
  * Status-Icon, Rollenzeile, Drittanbieter-Hinweis und Preset-Knöpfe.
@@ -18,7 +18,7 @@ import type { ModelListCache, ModelListClient } from "../kit/model-list-cache";
 import { normalizeEndpoint } from "../kit/endpoint";
 import { applyEndpointEdit, carriesApiKey, endpointRole, moveEndpointToFront, needsInsecureHttpOptIn } from "../kit/endpoint_config";
 import type { EndpointConfig, EndpointRole } from "../kit/endpoint_config";
-import { ENDPOINT_PRESETS, validateEndpointInput } from "../kit/endpoint_diagnostics";
+import { ENDPOINT_PRESETS, urlCarriesCredentials, validateEndpointInput } from "../kit/endpoint_diagnostics";
 import type { EndpointPreset, EndpointStatus, EndpointWarning } from "../kit/endpoint_diagnostics";
 import { sameEndpointOrigin } from "../kit/endpoint-origin";
 
@@ -432,7 +432,19 @@ export function buildEndpointList<T extends EndpointConfig = EndpointConfig>(opt
     s.addText(tx => {
       tx.setPlaceholder(isAdder ? opts.strings.addPlaceholder : opts.placeholder).setValue(cfg.url);
       tx.inputEl.setAttribute("aria-label", isAdder ? opts.strings.ariaAdd : opts.strings.ariaUrl);
-      tx.inputEl.addEventListener("blur", () => { commit("url", tx.getValue()); });
+      tx.inputEl.addEventListener("blur", () => {
+        // Eine neu eingegebene Adresse mit Zugangsdaten stünde im Klartext in `data.json` und ginge über die Plugin-API an andere:
+        // sie wird abgewiesen. Ein Bestandseintrag bleibt, wie er ist (die Zeile warnt), und darf unverändert verlassen werden.
+        const value = tx.getValue();
+        const before = isAdder ? "" : currentOf().url;
+        if (urlCarriesCredentials(value) && value.trim() !== before.trim()) {
+          new Notice(opts.strings.warnings(validateEndpointInput(value).filter((w) => w.rule === "credentials")), 8000);
+          // Im Add-Feld bleibt die Eingabe stehen (sie ist nicht gespeichert und lässt sich berichtigen); eine Zeile zeigt wieder ihren Wert.
+          if (!isAdder) tx.setValue(before);
+          return;
+        }
+        commit("url", value);
+      });
     });
     // Schlüssel + Modell nur an bestehenden Einträgen — am leeren Adder gäbe es nichts zu tragen.
     // aria-label statt bloßem Placeholder: der verschwindet beim Tippen, und drei unbeschriftete

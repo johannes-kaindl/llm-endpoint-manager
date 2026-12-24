@@ -1,4 +1,6 @@
-// vendored from code-kit@0.131.0, src/ts/pure/endpoint_diagnostics.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.140.0, src/ts/pure/endpoint_diagnostics.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+import { SECRET_REDACT_RULES, redactText, redactUrlCredentials } from "./redact";
+
 export type EndpointStatusKind =
   | "ok" | "refused" | "unknown-host" | "timeout" | "not-an-llm-api" | "unauthorized" | "unknown";
 
@@ -71,6 +73,36 @@ export interface EndpointWarning { rule: string; message: string; }
 
 const PLACEHOLDER_IP = [/^192\.0\.2\./, /^198\.51\.100\./, /^203\.0\.113\./];
 
+/** Host und Port, wie sie vor dem Pfad stehen dürfen; alles andere dort ist vermutlich `nutzer:passwort`, abgeschnitten an einem
+ *  Zeichen des Passworts (`/`, `?`, `#`, `\\`). */
+const HOST_AND_PORT = /^(\[[0-9a-fA-F:.%]*\]|[^:@[\]\s%]*)(:\d*)?$/;
+
+const decoded = (s: string): string => {
+  try { return decodeURIComponent(s); } catch { return s; }
+};
+
+/** Trägt die Adresse Zugangsdaten (`user:pass@`, `token@host`, geheimnisartiger Query-Name oder -Wert)? Gelesen wird EINE Adresse,
+ *  auch ohne Schema oder mit einfachem Schrägstrich, wie im Eingabefeld getippt — anders als {@link redactUrlCredentials}, das Fließtext
+ *  liest und Passwörter mit `/ ? #` oder Leerraum übergeht. Wer eine Adresse speichert, weist eine solche ab; die Meldung aus
+ *  {@link validateEndpointInput} (`credentials`) deckt den Bestand ab. **Grenze:** `user:12/x@host` sieht aus wie Host und Port. */
+export function urlCarriesCredentials(url: string): boolean {
+  const v = url.replace(/[\t\r\n]/g, "").trim();
+  if (!v) return false;
+  const rest = v.replace(/^(?:[a-z][a-z0-9+.-]*:)?[/\\]+/i, "");
+  const authority = rest.split(/[/?#\\]/, 1)[0] ?? "";
+  if (authority.includes("@")) return true;
+  if (!HOST_AND_PORT.test(authority) && rest.includes("@")) return true;
+  const query = rest.search(/[?#]/);
+  if (query < 0) return false;
+  return rest.slice(query + 1).split(/[?&#;]/).some((pair) => {
+    const eq = pair.indexOf("=");
+    if (eq < 0 || eq === pair.length - 1) return false;
+    const name = decoded(pair.slice(0, eq));
+    const probe = `//h?${name}=x`;
+    return redactUrlCredentials(probe) !== probe || redactText(decoded(pair.slice(eq + 1)), SECRET_REDACT_RULES).count > 0;
+  });
+}
+
 /** Nicht-blockierende Eingabe-Prüfung: gibt Hinweise, blockiert nie.
  *  Bewusst OHNE Reachability-Raten und OHNE "falsches Subnetz" (das ist der legitime
  *  LAN-Fallback-Fall). */
@@ -78,6 +110,9 @@ export function validateEndpointInput(url: string): EndpointWarning[] {
   const warnings: EndpointWarning[] = [];
   const v = url.trim();
   if (!v) return warnings;
+  if (urlCarriesCredentials(v)) {
+    warnings.push({ rule: "credentials", message: "Adresse enthält Zugangsdaten; sie stünden unverschlüsselt in den Einstellungen. Der Schlüssel gehört ins Token-Feld." });
+  }
   if (!/^https?:\/\//i.test(v)) {
     warnings.push({ rule: "scheme", message: "Adresse braucht http:// oder https://" });
     return warnings;   // ohne Schema lässt sich Host/Port nicht sinnvoll parsen

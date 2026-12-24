@@ -1,4 +1,4 @@
-// vendored from code-kit@0.131.0, src/ts/pure/iso-date.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.140.0, src/ts/pure/iso-date.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Calendar days as `YYYY-MM-DD` text: read, check, calculate. No `Date`, no time zone, no clock.
  *
  *  A day is not an instant. `new Date("2026-02-31")` rolls over to March, `new Date(y, m, d)` reads a two-digit year as 19xx, and arithmetic on local

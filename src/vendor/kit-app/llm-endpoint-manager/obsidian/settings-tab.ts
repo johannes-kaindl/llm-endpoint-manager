@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.161.0, src/apps/llm-endpoint-manager/obsidian/settings-tab.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.164.6, src/apps/llm-endpoint-manager/obsidian/settings-tab.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Einstellungen, deklarativ: `getSettingDefinitions()` gibt die Seite der Kit-Übersicht (`settings-overview`) zurück, Hilfe-Zeile zuerst (UI-STANDARD § 8), die Überschriften sind die festen Bereichsnamen des Kits.
 // Zuordnung: Endpunkte, Modelle und API-Tokens → Verbindung (alles, was den Zugang zu den Servern ausmacht); „Plugins, die diese Endpunkte nutzen“ (Protokoll der letzten Aufrufer, rein lesend) → Erweitert (Diagnose).
 // Vier Zeilen liegen unter der Schwelle von 20: eine Seite mit zwei Abschnitten, keine Unterseiten. Alle Zeilen sind `render`-Hatches; jede Änderung ihres Zustands zeichnet über `refreshUi()` (`refreshSettingsTab`) neu.
@@ -454,7 +454,7 @@ export class LlmEndpointManagerSettingTab extends PluginSettingTab {
   }
 
   private renderModelRow(host: HTMLElement, cfg: ManagedEndpoint, row: ModelRow): void {
-    const save = async (patch: { family?: FamilyId | null; aliasOf?: string | null }): Promise<void> => {
+    const save = async (patch: { family?: FamilyId | null; aliasOf?: string | null; visionChoice?: "yes" | "no" | null }): Promise<void> => {
       const target = this.ctl.settings.endpoints.find((e) => e.id === cfg.id);
       if (!target) return;
       const updated = setModelMeta(target, row.id, patch);
@@ -468,6 +468,14 @@ export class LlmEndpointManagerSettingTab extends PluginSettingTab {
       d.selectEl.setAttribute("aria-label", t("models.family"));
       d.setValue(row.family ?? "");
       d.onChange((v) => { void save({ family: v ? (v as FamilyId) : null }); });
+    });
+    setting.addDropdown((d) => {
+      d.addOption("", t("models.visionAuto"));
+      d.addOption("yes", t("models.visionYes"));
+      d.addOption("no", t("models.visionNo"));
+      d.selectEl.setAttribute("aria-label", t("models.vision"));
+      d.setValue(row.visionChoice ?? "");
+      d.onChange((v) => { void save({ visionChoice: v === "yes" || v === "no" ? v : null }); });
     });
     setting.addText((tx) => {
       tx.setValue(row.aliasOf ?? "");
@@ -553,8 +561,4 @@ export class LlmEndpointManagerSettingTab extends PluginSettingTab {
       new Setting(host).setName(t("set.consumerRow", r.caller, r.capability ? t(`cap.${r.capability}`) : "—")).setDesc(when);
     }
   }
-}
-
-export function noticeImport(r: { added: string[]; merged: string[]; skipped: string[] }): void {
-  new Notice(t("notice.imported", String(r.added.length), String(r.merged.length), String(r.skipped.length)));
 }

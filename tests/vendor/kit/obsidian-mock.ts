@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.161.0, src/testing/obsidian-mock.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.164.6, src/testing/obsidian-mock.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Self-contained Obsidian test double for obsidian-kit.
 // - Zero external imports (NOT from "obsidian", NOT from "vitest").
 // - Consumed via vitest `resolve.alias` as a drop-in for `import ... from "obsidian"`,
@@ -129,6 +129,7 @@ export function makeFakeEl(tagName = "DIV"): any {
     /** Zählt die Aufrufe (`__focusCount`, `__selectCount`, 0.80.0): ein Dialog, der den Fokus ins Feld setzt oder die Vorbelegung markiert, ist so prüfbar. */
     focus() { el.__focusCount = (el.__focusCount ?? 0) + 1; },
     select() { el.__selectCount = (el.__selectCount ?? 0) + 1; },
+    setSelectionRange(start: number, end: number) { el.selectionStart = start; el.selectionEnd = end; },
     blur() {},
     /** Wie Obsidians `hide()`/`show()` (0.85.0): setzt und löscht `style.display`, damit ein Test das Ausblenden sieht. */
     hide() { style.display = "none"; },
@@ -470,6 +471,9 @@ export class Plugin {
   /** Wie Obsidian 1.15.1: der Tab steht danach auch unter `plugin.settingTab`. Eine reine Getter-Eigenschaft dort liesse `onload` abbrechen (calendar-notes, Welle 42). */
   addSettingTab(tab: any): void { this.settingTabs.push(tab); (this as any).settingTab = tab; }
   registerView(type: string, factory: any): void { this.views[type] = factory; }
+  /** Angemeldete Bases-Ansichten nach Typ (Obsidian ≥ 1.10); ein Test ruft die `factory` selbst. */
+  basesViews: Record<string, any> = {};
+  registerBasesView: any = (type: string, registration: any): boolean => { this.basesViews[type] = registration; return true; };
   registerExtensions(_ext: string[], _viewType: string): void {}
   registerMarkdownCodeBlockProcessor(lang: string, handler: any): any { this.postprocessors[lang] = handler; return handler; }
   registerMarkdownPostProcessor(handler: any): any { return handler; }
@@ -700,8 +704,63 @@ export class MarkdownView extends FileView {
   getViewType(): string { return "markdown"; }
 }
 
+/** Laden, Speichern und Schließen wie Obsidian 1.16.2 (`app.js`): `data` ist vor dem ersten Laden `null`; `save` schreibt nur,
+ *  wenn sich der Text gegenüber dem geladenen geändert hat, und `save(true)` räumt danach auf; `onClose` entlädt die Datei
+ *  und speichert dabei. Der BOM-Abzug beim Lesen ist Sache des Vaults, den der Test stellt. */
 export class TextFileView extends FileView {
-  data = "";
+  data: string = null as unknown as string;
+  lastSavedData: string | null = null;
+  async loadFile(file: any): Promise<boolean> {
+    const old = this.file;
+    if (old === file) return false;
+    if (old) await this.onUnloadFile(old);
+    this.file = null;
+    if (!file) return true;
+    this.file = file;
+    try {
+      await this.onLoadFile(file);
+    } catch {
+      this.file = null;
+      return true;
+    }
+    return true;
+  }
+  override async onLoadFile(file: any): Promise<void> {
+    const text: string = await this.app.vault.read(file);
+    if (file !== this.file) return;
+    this.lastSavedData = text;
+    this.data = text;
+    this.setViewData(text, true);
+  }
+  override async onUnloadFile(_file: any): Promise<void> { await this.save(true); }
+  private saveQueue: Promise<void> = Promise.resolve();
+  /** Wie Obsidian nacheinander; ein gescheitertes Schreiben gilt nicht als gespeichert, eine gelöschte Datei wird nicht geschrieben. */
+  save(clear?: boolean): Promise<void> {
+    const run = this.saveQueue.then(() => this.saveNow(clear));
+    this.saveQueue = run.catch(() => undefined);
+    return run;
+  }
+  private async saveNow(clear?: boolean): Promise<void> {
+    const file = this.file;
+    if (!file || (file as { deleted?: boolean }).deleted) return;
+    const data = this.getViewData();
+    if (this.lastSavedData === null || this.lastSavedData === data) return;
+    this.data = data;
+    const before = this.lastSavedData;
+    this.lastSavedData = data;
+    try {
+      await this.app.vault.modify(file, data);
+    } catch (e) {
+      this.lastSavedData = before;
+      throw e;
+    }
+    if (clear) {
+      this.data = null as unknown as string;
+      this.lastSavedData = null;
+      this.clear();
+    }
+  }
+  async onClose(): Promise<void> { await this.loadFile(null); }
   actionsEl: any = makeFakeEl();
   saveCount = 0;
   addAction(icon: string, title: string, cb: (e?: any) => void): any {

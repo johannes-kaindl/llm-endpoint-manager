@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.161.0, src/obsidian/confirm.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.164.6, src/obsidian/confirm.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { App, ButtonComponent, Modal } from "obsidian";
 
 export interface ConfirmOptions {
@@ -23,6 +23,13 @@ export function applyDestructive(b: ButtonComponent): ButtonComponent {
   return b;
 }
 
+/** Platz für Obsidians Schließen-Kreuz neben dem Titel: `.modal-title` hält keinen frei, ein langer Titel lief unter das Kreuz. Alle Kit-Dialoge mit Titel tragen die Klasse `okit-titled-modal`;
+ *  die Regel gehört wie jede `*_CSS` in die `styles.css` des Plugins. Am Telefon zentriert Obsidian den Titel und kürzt ihn hinter dem Kreuz (gemessen 1.16.2, 390 px: 44 px Überdeckung), dort hält die zweite Regel beide Seiten frei und bricht um. */
+export const MODAL_TITLE_CSS = `
+body:not(.is-phone) .okit-titled-modal .modal-title { padding-inline-end: var(--size-4-8); }
+body.is-phone .okit-titled-modal .modal-title { padding-inline: var(--size-4-16); white-space: normal; text-overflow: clip; overflow-wrap: anywhere; }
+`;
+
 /** Bestätigungs-Modal hinter einer Promise-Fassade (REGISTRY „Bestätigungs-Modal", n=5).
  *  Zwei load-bearing Details: finish() nullt den Callback VOR dem Auflösen (Button-Klick +
  *  nachlaufendes onClose lösen sonst doppelt auf bzw. rekursieren über close()), und
@@ -41,6 +48,7 @@ class ConfirmModal extends Modal {
   }
 
   onOpen(): void {
+    this.modalEl.addClass("okit-titled-modal");
     if (this.opts.title !== undefined) this.titleEl.setText(this.opts.title);
     const lines = Array.isArray(this.opts.message) ? this.opts.message : [this.opts.message];
     for (const line of lines) this.contentEl.createEl("p", { text: line });

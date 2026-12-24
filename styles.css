@@ -162,6 +162,10 @@
   text-overflow: ellipsis;
 }
 
+.setting-item .dropdown.is-measuring {
+  left: -10000px;
+  top: 0;
+}
 /* Zusatzzeile je Endpunkt (Label, Protokoll, Fähigkeiten, aktiv) — okit-ep-extra kommt aus dem Kit. */
 .okit-ep-extra .setting-item { border: none; padding: 4px 0; }
 /* Obsidian 1.13+ zieht die Trennlinie jeder Einstellungszeile als ::before (Rand oben, links/rechts eingerückt). In der Zusatzzeile
@@ -201,3 +205,8 @@
 
 /* Knopfreihe der Vorlagen unter der Endpunkt-Liste: bricht um, statt am rechten Rand abgeschnitten zu werden (sechs Knöpfe seit der Claude-Vorlage). */
 .lem-presets .setting-item-control { flex-wrap: wrap; justify-content: flex-start; }
+
+/* ── MODAL_TITLE_CSS (src/vendor/kit-obsidian/confirm.ts) ── */
+
+body:not(.is-phone) .okit-titled-modal .modal-title { padding-inline-end: var(--size-4-8); }
+body.is-phone .okit-titled-modal .modal-title { padding-inline: var(--size-4-16); white-space: normal; text-overflow: clip; overflow-wrap: anywhere; }

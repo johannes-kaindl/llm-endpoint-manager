@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.161.0, src/obsidian/endpoint-status-text.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.164.6, src/obsidian/endpoint-status-text.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Texte (EN/DE) für den Status einer Endpunkt-Zeile und für die Eingabe-Hinweise — ohne die
  *  Verbindung, die Endpunkt-Liste oder ein Bündel dahinter.
  *
@@ -15,7 +15,7 @@ import type { EndpointStatusKind } from "../kit/endpoint_diagnostics";
 export type EndpointStatusTextLang = "en" | "de";
 
 /** Regeln aus `validateEndpointInput`; eine unbekannte Regel liefert den `fallback` (die Meldung der Regel). */
-export type EndpointWarningRule = "scheme" | "malformed" | "port" | "placeholder-ip";
+export type EndpointWarningRule = "scheme" | "malformed" | "port" | "placeholder-ip" | "credentials";
 
 type KnownKind = Exclude<EndpointStatusKind, "unknown">;
 
@@ -43,6 +43,7 @@ export const ENDPOINT_STATUS_TEXTS_EN: StatusTexts = {
     malformed: "Address is not a valid URL",
     port: "Local LLM servers almost always need a port (e.g. :1234)",
     "placeholder-ip": "Looks like an example or placeholder address",
+    credentials: "The address carries a user, password or key: it would sit unencrypted in the settings. Put the key into the token field.",
   },
 };
 
@@ -62,6 +63,7 @@ export const ENDPOINT_STATUS_TEXTS_DE: StatusTexts = {
     malformed: "Adresse ist keine gültige URL",
     port: "Lokale LLM-Server brauchen fast immer einen Port (z. B. :1234)",
     "placeholder-ip": "Sieht aus wie eine Beispiel- oder Platzhalter-Adresse",
+    credentials: "Die Adresse trägt Nutzer, Passwort oder Schlüssel: Sie stünde unverschlüsselt in den Einstellungen. Der Schlüssel gehört ins Token-Feld.",
   },
 };
 

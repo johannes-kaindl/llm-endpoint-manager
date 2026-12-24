@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.161.0, src/testing/kit-css.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.164.6, src/testing/kit-css.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // uebernommen aus 3d-codeblocks/tests/kit-css.test.ts, 2026-10-09
 /** Kit-Vertrag: Die `*_CSS`-Konstanten gevendorter Kit-Bausteine gehören wortgleich in die `styles.css`
  *  des Konsumenten — vendort wird nur das Verhalten, die Darstellung ist eine Kopie. Fehlt eine,
@@ -13,6 +13,8 @@
  *  expect(findVendoredCss(vendorDir).length).toBeGreaterThan(0);   // der Wächter findet überhaupt etwas
  *  expect(missingKitCss(vendorDir, readFileSync("styles.css", "utf8"))).toEqual([]);
  *  ```
+ *  Gelesen werden auch Verkettungen `NAME_CSS + … + \`…\`` (so hängen Apps `DROPDOWN_MEASURE_CSS` davor): jeder Name zählt wie eine Einsetzung `${NAME_CSS}`.
+ *
  *  Eingeschränkt auf Konstanten, die als Template-Literal ohne `\` stehen (so sind alle Kit-Konstanten gebaut; ein Backtick im
  *  Kommentar bräche den String schon im Kit). Eine Einsetzung `${NAME}` löst der Helfer auf (seit 0.89.0): er ersetzt sie durch den
  *  Wert der gefundenen Konstante `NAME`, auch aus einer anderen Datei und verschachtelt, und liefert den Text, den die Konstante
@@ -38,8 +40,9 @@ const SUBST = /\$\{([A-Z][A-Z0-9_]*)\}/g;
 export function findVendoredCss(vendorDir: string): VendoredCss[] {
   const found: { name: string; module: string; raw: string }[] = [];
   for (const file of tsFiles(vendorDir)) {
-    for (const m of readFileSync(file, "utf8").matchAll(/export const ([A-Z][A-Z0-9_]*_CSS)(?::\s*string)? = `([^`]*)`/g)) {
-      found.push({ name: m[1] ?? "", module: file, raw: m[2] ?? "" });
+    for (const m of readFileSync(file, "utf8").matchAll(/export const ([A-Z][A-Z0-9_]*_CSS)(?::\s*string)? = ((?:[A-Z][A-Z0-9_]*_CSS\s*\+\s*)*)`([^`]*)`/g)) {
+      const before = (m[2] ?? "").split("+").map((part) => part.trim()).filter(Boolean).map((ref) => `\${${ref}}`).join("");
+      found.push({ name: m[1] ?? "", module: file, raw: before + (m[3] ?? "") });
     }
   }
   const byName = new Map<string, string>();
