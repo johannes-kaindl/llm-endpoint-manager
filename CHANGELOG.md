@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Fixed
+
+- Docs: the plugins that support Claude are up to date, the fixed Apple Intelligence test question is named, and the token statement says that the endpoint address is stored as entered.
+
 ## [0.17.0] — 2026-12-22
 
 ### Added
