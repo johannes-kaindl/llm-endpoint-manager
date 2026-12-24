@@ -4,7 +4,7 @@
 
 **One place for your LLM endpoints: URLs, models, capabilities and API tokens in the Obsidian keychain — shared with other plugins through a small API.**
 
-[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE) [![Docs: CC BY-SA 4.0](https://img.shields.io/badge/docs-CC%20BY--SA%204.0-lightgrey.svg)](LICENSE-DOCS) [![Release](https://img.shields.io/github/v/release/johannes-kaindl/llm-endpoint-manager?label=release)](https://github.com/johannes-kaindl/llm-endpoint-manager/releases) ![Platform](https://img.shields.io/badge/platform-Obsidian%201.15.1%2B%20%C2%B7%20desktop%20%26%20mobile-7c3aed)
+[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE) [![Docs: CC BY-SA 4.0](https://img.shields.io/badge/docs-CC%20BY--SA%204.0-lightgrey.svg)](LICENSE-DOCS) [![Release](https://img.shields.io/github/v/release/johannes-kaindl/llm-endpoint-manager?label=release)](https://github.com/johannes-kaindl/llm-endpoint-manager/releases) ![Platform](https://img.shields.io/badge/platform-Obsidian%201.16.2%2B%20%C2%B7%20desktop%20%26%20mobile-7c3aed)
 
 If several plugins in your vault talk to language models, each one normally asks you for the same server address and the same API token. LLM Endpoint Manager is the one place where you enter them once. A token you enter in the token field is not written to `data.json` — it lives in Obsidian's keychain. The endpoint address is stored there in plain text. A new address with a user name, password or key is not saved, whether you type it or another plugin imports it. Entries from earlier versions stay and show a warning; move their key into the token field. Other plugins reach the endpoint list through a small API. It owns endpoints, tokens, model lists and reachability checks; prompts, roles and requests with your content stay with the plugins that consume the API. The one prompt the manager sends itself is a fixed test question, and only when you click **Run test prompt** on an Apple Intelligence endpoint.
 
@@ -29,7 +29,7 @@ If several plugins in your vault talk to language models, each one normally asks
 
 ## Requirements
 
-- **Obsidian 1.15.1+** (desktop and mobile).
+- **Obsidian 1.16.2+** (desktop and mobile).
 - **A model server you can reach** — for example [LM Studio](https://lmstudio.ai) or [Ollama](https://ollama.com) on your own machine, or a hosted OpenAI-compatible API if you add its token. New to local LLMs? The **[local LLM setup guide](https://jkaindl.de/uplink/llm-setup/)** covers server setup, the endpoint address including the `/v1` question, and access from a phone.
 - **At least one plugin that uses the API.** The manager works on its own, but it only stores and checks endpoints — it does nothing else until another plugin asks it for one.
 
@@ -81,7 +81,7 @@ The plugin adds nothing to the command palette and has no ribbon icon; everythin
 
 ## Command line
 
-The plugin adds commands to Obsidian's command line interface (it has to be switched on in Obsidian's general settings; the interface exists since Obsidian 1.12.2, and this plugin needs 1.15.1 anyway). They run as `obsidian <command>`, work against the running desktop app and answer in English. Put `vault=<name>` **in front of** the command to pick a vault; without it, a vault that is not the default one answers `Error: Command … not found`. Add `format=json` for scripts, and read `ok` in that answer: the exit code of the CLI is 0 even when a call fails, and without `format=json` a failure is a line that starts with `Error:`.
+The plugin adds commands to Obsidian's command line interface (it has to be switched on in Obsidian's general settings; the interface exists since Obsidian 1.12.2, and this plugin needs 1.16.2 anyway). They run as `obsidian <command>`, work against the running desktop app and answer in English. Put `vault=<name>` **in front of** the command to pick a vault; without it, a vault that is not the default one answers `Error: Command … not found`. Add `format=json` for scripts, and read `ok` in that answer: the exit code of the CLI is 0 even when a call fails, and without `format=json` a failure is a line that starts with `Error:`.
 
 | Command | Parameters | What it does |
 |---|---|---|

@@ -4,7 +4,7 @@
 
 **Ein Ort für deine LLM-Endpunkte: URLs, Modelle, Fähigkeiten und API-Tokens im Obsidian-Schlüsselbund — über eine kleine API mit anderen Plugins geteilt.**
 
-[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE) [![Docs: CC BY-SA 4.0](https://img.shields.io/badge/docs-CC%20BY--SA%204.0-lightgrey.svg)](LICENSE-DOCS) [![Release](https://img.shields.io/github/v/release/johannes-kaindl/llm-endpoint-manager?label=release)](https://github.com/johannes-kaindl/llm-endpoint-manager/releases) ![Platform](https://img.shields.io/badge/platform-Obsidian%201.15.1%2B%20%C2%B7%20Desktop%20%26%20Mobil-7c3aed)
+[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE) [![Docs: CC BY-SA 4.0](https://img.shields.io/badge/docs-CC%20BY--SA%204.0-lightgrey.svg)](LICENSE-DOCS) [![Release](https://img.shields.io/github/v/release/johannes-kaindl/llm-endpoint-manager?label=release)](https://github.com/johannes-kaindl/llm-endpoint-manager/releases) ![Platform](https://img.shields.io/badge/platform-Obsidian%201.16.2%2B%20%C2%B7%20Desktop%20%26%20Mobil-7c3aed)
 
 Sprechen mehrere Plugins in deinem Vault mit Sprachmodellen, fragt normalerweise jedes nach derselben Serveradresse und demselben API-Token. LLM Endpoint Manager ist der eine Ort, an dem du beides nur einmal einträgst. Ein Token aus dem Token-Feld steht nicht in der `data.json` — es liegt im Obsidian-Schlüsselbund. Die Endpunkt-Adresse steht dort im Klartext. Eine neue Adresse mit Benutzername, Passwort oder Schlüssel wird nicht gespeichert, ob du sie eintippst oder ein anderes Plugin sie importiert. Einträge aus früheren Versionen bleiben und zeigen eine Warnung; ihr Schlüssel gehört ins Token-Feld. Andere Plugins erreichen die Endpunkt-Liste über eine kleine API. Er besitzt Endpunkte, Tokens, Modell-Listen und Erreichbarkeits-Prüfungen; Prompts, Rollen und Anfragen mit deinen Inhalten bleiben bei den Plugins, die die API nutzen. Der einzige Prompt, den der Manager selbst sendet, ist eine feste Testfrage, und nur, wenn du an einem Apple-Intelligence-Endpunkt auf **Testlauf starten** klickst.
 
@@ -29,7 +29,7 @@ Sprechen mehrere Plugins in deinem Vault mit Sprachmodellen, fragt normalerweise
 
 ## Voraussetzungen
 
-- **Obsidian 1.15.1+** (Desktop und Mobile).
+- **Obsidian 1.16.2+** (Desktop und Mobile).
 - **Ein erreichbarer Modell-Server** — etwa [LM Studio](https://lmstudio.ai) oder [Ollama](https://ollama.com) auf deinem Rechner, oder eine gehostete OpenAI-kompatible API, wenn du ihr Token einträgst. Neu bei lokalen LLMs? Der **[Setup-Guide für lokale LLMs](https://jkaindl.de/uplink/llm-setup/)** deckt Server-Setup, die Endpunkt-Adresse samt `/v1`-Frage und den Zugriff vom Handy ab.
 - **Mindestens ein Plugin, das die API nutzt.** Der Manager läuft für sich, speichert und prüft aber nur Endpunkte — mehr tut er nicht, bis ein anderes Plugin einen anfragt.
 
@@ -81,7 +81,7 @@ Das Plugin ergänzt nichts in der Befehlspalette und hat kein Ribbon-Icon; alles
 
 ## Kommandozeile
 
-Das Plugin ergänzt Befehle an Obsidians Kommandozeile (sie muss in Obsidians allgemeinen Einstellungen eingeschaltet sein; die Schnittstelle gibt es ab Obsidian 1.12.2, dieses Plugin braucht ohnehin 1.15.1). Aufruf als `obsidian <befehl>`, gegen die laufende Desktop-App, Antworten auf Englisch. `vault=<Name>` steht **vor** dem Befehl und wählt den Vault; ohne die Angabe antwortet ein Vault, der nicht der Standard ist, mit `Error: Command … not found`. Für Skripte `format=json` anhängen und `ok` in der Antwort lesen: Der Exit-Code der CLI ist auch bei einem Fehler 0, ohne `format=json` ist ein Fehler eine Zeile, die mit `Error:` beginnt.
+Das Plugin ergänzt Befehle an Obsidians Kommandozeile (sie muss in Obsidians allgemeinen Einstellungen eingeschaltet sein; die Schnittstelle gibt es ab Obsidian 1.12.2, dieses Plugin braucht ohnehin 1.16.2). Aufruf als `obsidian <befehl>`, gegen die laufende Desktop-App, Antworten auf Englisch. `vault=<Name>` steht **vor** dem Befehl und wählt den Vault; ohne die Angabe antwortet ein Vault, der nicht der Standard ist, mit `Error: Command … not found`. Für Skripte `format=json` anhängen und `ok` in der Antwort lesen: Der Exit-Code der CLI ist auch bei einem Fehler 0, ohne `format=json` ist ein Fehler eine Zeile, die mit `Error:` beginnt.
 
 | Befehl | Parameter | Wirkung |
 |---|---|---|
