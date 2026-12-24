@@ -4,6 +4,18 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- Each model can be marked as reading images or not (**Images** next to the model: automatic, yes or no). Plugins and the command line get your choice instead of the value derived from the name.
+
+### Changed
+
+- The Claude API preset hint names several plugins with Claude support instead of LingoTuner only.
+
+### Security
+
+- Endpoint addresses that carry a user, password or key are no longer saved, whether typed or imported; put the key into the token field. Existing entries stay and show a warning.
+
 ### Fixed
 
 - Docs: the plugins that support Claude are up to date, and the fixed Apple Intelligence test question is named.
