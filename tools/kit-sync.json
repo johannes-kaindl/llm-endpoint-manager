@@ -69,7 +69,8 @@
         "string-list",
         "fold-case",
         "filename-template",
-        "read-value"
+        "read-value",
+        "sha256"
       ]
     },
     {
@@ -92,7 +93,9 @@
         "desktop-require",
         "safe-redirect-request",
         "external-settings",
-        "dropdown-measure"
+        "dropdown-measure",
+        "plugin-dir",
+        "settings-file-notices"
       ],
       "rewrite": [
         [
