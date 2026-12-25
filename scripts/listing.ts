@@ -487,7 +487,7 @@ async function verbraucher(l: Lauf): Promise<Rect> {
 async function zeile(l: Lauf, mitVorlagen: boolean): Promise<Rect> {
   const e = await managerMitZeile(l);
   // Mit den Vorlagen darunter ist die Zeile bei 480 px höher als ein Laptop-Bildschirm; breiter bricht weniger Text um.
-  if (!l.mobil) await fensterBreite(e, mitVorlagen ? 640 : SCHMAL, 1100);
+  if (!l.mobil) await fensterBreite(e, mitVorlagen ? 640 : SCHMAL + 50, 1100);
   await e.sicht.evaluate(`(${ZEILE}).scrollIntoView({ block: ${q(mitVorlagen ? "nearest" : "center")} }); return true;`);
   // Am Telefon liegt die Kopfzeile über dem Blatt: die Adresse rückt darunter.
   if (l.mobil && !mitVorlagen) await e.sicht.evaluate(`
