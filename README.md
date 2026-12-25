@@ -55,7 +55,7 @@ cd llm-endpoint-manager && npm install && npm run build
 
 ## Usage
 
-The plugin adds nothing to the command palette and has no ribbon icon; everything happens in **Settings → LLM Endpoint Manager**. For scripts there are a few [command line](#command-line) commands.
+The plugin adds nothing to the command palette and has no ribbon icon; everything happens in **Settings → LLM Endpoint Manager**. For scripts there are a few [command line](#command-line) commands. Only while its settings file cannot be read does **Check settings file** appear in the command palette, see [Troubleshooting](https://github.com/johannes-kaindl/llm-endpoint-manager/blob/main/docs/troubleshooting.md#the-plugin-has-not-started).
 
 1. Under **Endpoints**, type an address into the field **Add an endpoint: http://localhost:1234** and click out of the field (rows are saved when a field loses focus) — or click a one-click preset button (**LM Studio**, **Ollama**, **OpenAI-compatible cloud**, **Apple Intelligence (on-device)**, **Anthropic (Claude API)**).
 2. Check the row's **Protocol** and **Capabilities**. A row without a capability is invisible to every plugin and shows a warning.

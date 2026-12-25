@@ -8,6 +8,22 @@ summary: "Each entry gives the message as it appears in the settings tab (Englis
 
 Each entry gives the message as it appears in the settings tab (English interface; the German texts are the same messages), the cause and what to do. Rows show the status messages as a tooltip on the status indicator.
 
+## The plugin has not started
+
+### "LLM Endpoint Manager has not started, because its settings file cannot be read (…)."
+
+This is a notice, because the settings tab is missing in this state.
+
+**Cause:** the plugin's `data.json` is damaged, only half synced or held by another program. Until it can be read, the settings tab and the command line commands are missing, and other plugins get no endpoint from the manager. They do not switch to an older list of their own, so nothing goes to an endpoint you no longer use. The file stays as it is. If you closed the notice, run **LLM Endpoint Manager: Check settings file** from the command palette to see it again.
+
+**What to do:** if a sync is still running or another program is using the file, let it finish. Otherwise restore the file from a backup or from the version history of Obsidian Sync. The plugin then starts by itself with your endpoints. Their tokens are in the keychain and stay there.
+
+If there is no good version, press **Start over with default settings** in the notice. Your endpoints are then gone, and your synced devices get the empty list too. Add the endpoints again, enter their tokens again, and choose the endpoint again in every plugin where you had picked one. The damaged file stays in the plugin folder as `data-unreadable-….json`. It can contain passwords or tokens, so delete it when you no longer need it.
+
+### "LLM Endpoint Manager: The damaged settings file could not be renamed, so nothing was changed (…)."
+
+**Cause:** the file is write-protected or in use by another program. **What to do:** remove the write protection or close the other program, then run **LLM Endpoint Manager: Check settings file** and try again.
+
 ## An endpoint is not reachable
 
 ### "Connection refused — server not running or wrong port."
@@ -105,6 +121,10 @@ Plugins read the manager's API fresh on every call; without the plugin they beha
 ### "Saving failed — the list was rebuilt."
 
 The settings could not be written (disk full or file locked). The list shows what is really stored; repeat your last change.
+
+### "LLM Endpoint Manager: The settings could not be saved (…)."
+
+Your latest change is lost when Obsidian closes. Check the free disk space and whether `data.json` in the plugin folder is write-protected, then make the change again.
 
 ### "Could not detect the backend — set it by hand if you know it."
 

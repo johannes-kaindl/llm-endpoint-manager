@@ -55,7 +55,7 @@ cd llm-endpoint-manager && npm install && npm run build
 
 ## Verwendung
 
-Das Plugin ergänzt nichts in der Befehlspalette und hat kein Ribbon-Icon; alles passiert unter **Einstellungen → LLM Endpoint Manager**. Für Skripte gibt es einige Befehle an der [Kommandozeile](#kommandozeile).
+Das Plugin ergänzt nichts in der Befehlspalette und hat kein Ribbon-Icon; alles passiert unter **Einstellungen → LLM Endpoint Manager**. Für Skripte gibt es einige Befehle an der [Kommandozeile](#kommandozeile). Nur solange sich die Einstellungsdatei nicht lesen lässt, steht in der Befehlspalette **Einstellungsdatei prüfen**, siehe [Troubleshooting](https://github.com/johannes-kaindl/llm-endpoint-manager/blob/main/docs/troubleshooting.md#the-plugin-has-not-started) (Englisch).
 
 1. Unter **Endpunkte** eine Adresse in das Feld **Endpunkt hinzufügen: http://localhost:1234** tippen und aus dem Feld herausklicken (Zeilen werden gespeichert, sobald ein Feld den Fokus verliert) — oder einen Preset-Knopf klicken (**LM Studio**, **Ollama**, **OpenAI-compatible cloud**, **Apple Intelligence (auf dem Gerät)**, **Anthropic (Claude API)**).
 2. **Protokoll** und **Fähigkeiten** der Zeile prüfen. Eine Zeile ohne Fähigkeit ist für jedes Plugin unsichtbar und zeigt eine Warnung.
