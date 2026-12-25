@@ -50,6 +50,8 @@ const MODELL = env["LISTING_MODELL"] || "qwen/qwen4-35b-a3b";
 const TELEFON: Rect = { x: 0, y: 0, width: 440, height: 956 };
 /** Sequenz: Ausschnitt in CSS-Pixeln, in beiden Fenstern gleich groß. */
 const SEQUENZ = { name: "einmal-eintragen", breite: 800, hoehe: 317, dichte: 2.4 };
+/** Inhaltsbreite der Blätter, die clipwerk vergrößert zeigt: bei lesbarer Schrift passen rund 250 CSS-Pixel ins Bild, breiter wären Sätze abgeschnitten. */
+const SCHMAL = 330;
 const VORSCHLAG_MS = 60_000;
 
 const BEREICH_LISTE = ["Connection", "LLM endpoints"];
@@ -485,7 +487,7 @@ async function verbraucher(l: Lauf): Promise<Rect> {
 async function zeile(l: Lauf, mitVorlagen: boolean): Promise<Rect> {
   const e = await managerMitZeile(l);
   // Mit den Vorlagen darunter ist die Zeile bei 480 px höher als ein Laptop-Bildschirm; breiter bricht weniger Text um.
-  if (!l.mobil) await fensterBreite(e, mitVorlagen ? 640 : 480, 1100);
+  if (!l.mobil) await fensterBreite(e, mitVorlagen ? 640 : SCHMAL, 1100);
   await e.sicht.evaluate(`(${ZEILE}).scrollIntoView({ block: ${q(mitVorlagen ? "nearest" : "center")} }); return true;`);
   // Am Telefon liegt die Kopfzeile über dem Blatt: die Adresse rückt darunter.
   if (l.mobil && !mitVorlagen) await e.sicht.evaluate(`
@@ -539,7 +541,7 @@ async function jsonEditor(l: Lauf, stand: "vorher" | "nachher"): Promise<Rect> {
     haupt = wahl;
     teile = `[${kopf}, (${wahl}).closest(".setting-item")]`;
   }
-  if (!l.mobil) await fensterBreite(e, 480, 900);
+  if (!l.mobil) await fensterBreite(e, SCHMAL, 900);
   await e.sicht.evaluate(`(${teile})[0].scrollIntoView({ block: "start" }); await new Promise((r) => setTimeout(r, 1500)); return true;`);
   await zeigerWeg(e.sicht);
   await hauptstelle(e.sicht, haupt);
