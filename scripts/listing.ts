@@ -489,11 +489,11 @@ async function zeile(l: Lauf, mitVorlagen: boolean): Promise<Rect> {
   // Mit den Vorlagen darunter ist die Zeile bei 480 px höher als ein Laptop-Bildschirm; breiter bricht weniger Text um.
   if (!l.mobil) await fensterBreite(e, mitVorlagen ? 640 : SCHMAL + 50, 1100);
   await e.sicht.evaluate(`(${ZEILE}).scrollIntoView({ block: ${q(mitVorlagen ? "nearest" : "center")} }); return true;`);
-  // Am Telefon liegt die Kopfzeile über dem Blatt: die Adresse rückt darunter.
-  if (l.mobil && !mitVorlagen) await e.sicht.evaluate(`
+  // Die Zeile ist schmal höher als das Fenster: die Adresse rückt nach oben, am Telefon unter die Kopfzeile, die über dem Blatt liegt.
+  if (!mitVorlagen) await e.sicht.evaluate(`
     let r = (${URL_FELD}).parentElement;
     while (r && !(r.scrollHeight > r.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(r).overflowY))) r = r.parentElement;
-    r.scrollTop += (${URL_FELD}).getBoundingClientRect().top - 150;
+    r.scrollTop += (${URL_FELD}).getBoundingClientRect().top - ${l.mobil ? 150 : 90};
     return true;
   `);
   if (mitVorlagen) await e.sicht.evaluate(`(${VORLAGENKNOPF}).scrollIntoView({ block: "end" }); return true;`);
