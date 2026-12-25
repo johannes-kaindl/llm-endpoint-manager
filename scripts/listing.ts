@@ -62,8 +62,12 @@ const MANAGER = `app.plugins.plugins[${q(PLUGIN_ID)}]`;
 const GHOST = `document.querySelector(".workspace-leaf.mod-active .ghostline-ghost")`;
 const URL_FELD = `[...document.querySelectorAll(".okit-ep-row input")].find((e) => e.value === ${q(ADRESSE)} && e.checkVisibility())`;
 const ZEILE = `(${URL_FELD})?.closest(".okit-ep-row")`;
+/** JSON Editor bringt seine eigene Standardadresse mit (`DEFAULT_LLM_ENDPOINT_URL`), die Vorlage des Managers heißt `localhost`. */
+const URL_FELD_EIGEN = URL_FELD.replace(q(ADRESSE), q("http://127.0.0.1:1234"));
+const EIGEN_AKTIV = `(${URL_FELD_EIGEN})?.closest(".okit-ep-row")?.querySelector(".okit-ep-state")?.textContent.startsWith("active")`;
 const MODELLWAHL = `${ZEILE}?.querySelector(".okit-model-slot select")`;
 const VORLAGENKNOPF = `[...document.querySelectorAll(".okit-ep-presets button, .lem-presets button")].find((e) => e.textContent.trim() === "LM Studio" && e.checkVisibility())`;
+const NEU_FELD = `[...document.querySelectorAll("input")].find((e) => /^add an(other)? endpoint/i.test(e.placeholder) && e.checkVisibility())`;
 const ZEILE_GRUEN = `(() => { const z = ${ZEILE}; return !!z && !!z.querySelector(".okit-ep-status.is-ok") && z.querySelector(".okit-ep-state")?.textContent.trim() === "active"; })()`;
 /** Zeilen „wer hat gefragt“, neueste zuerst, wie die Einstellungen sie zeigen. */
 const AUFRUFER = `[...document.querySelectorAll(".setting-item")].filter((e) => e.checkVisibility() && / — /.test(e.querySelector(".setting-item-name")?.textContent ?? ""))`;
@@ -409,7 +413,7 @@ async function notizBereit(l: Lauf): Promise<Rect> {
     return true;
   `);
   await sleep(1500);
-  if (await l.ws.evaluate<boolean>(`return !!(${GHOST})?.textContent.trim();`)) await tasteSenden(l.ws, "Escape");
+  if (await l.ws.evaluate<boolean>(`return !!(${GHOST})?.textContent.trim();`)) await tasteSenden(l.ws, "ESC");
   return box;
 }
 
@@ -457,7 +461,7 @@ async function verbraucher(l: Lauf): Promise<Rect> {
     spur("Ghostline fragt: eine Zeile tippen");
     await tippen(l.ws, GETIPPT);
     await vorschlag(l.ws, box);
-    await tasteSenden(l.ws, "Escape");
+    await tasteSenden(l.ws, "ESC");
     await aus(l, GHOSTLINE);
   } else {
     await managerMitZeile(l);
@@ -480,12 +484,25 @@ async function verbraucher(l: Lauf): Promise<Rect> {
 
 async function zeile(l: Lauf, mitVorlagen: boolean): Promise<Rect> {
   const e = await managerMitZeile(l);
-  if (!l.mobil) await fensterBreite(e, 480, 1100);
+  // Mit den Vorlagen darunter ist die Zeile bei 480 px höher als ein Laptop-Bildschirm; breiter bricht weniger Text um.
+  if (!l.mobil) await fensterBreite(e, mitVorlagen ? 640 : 480, 1100);
   await e.sicht.evaluate(`(${ZEILE}).scrollIntoView({ block: ${q(mitVorlagen ? "nearest" : "center")} }); return true;`);
+  // Am Telefon liegt die Kopfzeile über dem Blatt: die Adresse rückt darunter.
+  if (l.mobil && !mitVorlagen) await e.sicht.evaluate(`
+    let r = (${URL_FELD}).parentElement;
+    while (r && !(r.scrollHeight > r.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(r).overflowY))) r = r.parentElement;
+    r.scrollTop += (${URL_FELD}).getBoundingClientRect().top - 150;
+    return true;
+  `);
   if (mitVorlagen) await e.sicht.evaluate(`(${VORLAGENKNOPF}).scrollIntoView({ block: "end" }); return true;`);
   await sleep(600);
   await zeigerWeg(e.sicht);
   await warte(e.sicht, ZEILE_GRUEN, "die Zeile ist nicht mehr grün und „active“");
+  // Am Telefon passen Zeile und Vorlagen nicht zusammen aufs Blatt: dort steht das Eingabefeld für einen neuen Endpunkt über den Vorlagen.
+  if (l.mobil && mitVorlagen) {
+    await hauptstelle(e.sicht, VORLAGENKNOPF);
+    return blatt(l, e.sicht, await kasten(e.sicht, `[${NEU_FELD}, ${VORLAGENKNOPF}]`, "Eingabefeld und Vorlagen"));
+  }
   await hauptstelle(e.sicht, URL_FELD);
   const teile = `[${URL_FELD}, (${ZEILE}).querySelector(".okit-ep-status"), (${ZEILE}).querySelector(".okit-ep-state")${mitVorlagen ? `, ${VORLAGENKNOPF}` : ""}]`;
   return blatt(l, e.sicht, await kasten(e.sicht, teile, mitVorlagen ? "Zeile und Vorlagen" : "Zeile"));
@@ -506,9 +523,10 @@ async function jsonEditor(l: Lauf, stand: "vorher" | "nachher"): Promise<Rect> {
   let teile: string;
   let haupt: string;
   if (stand === "vorher") {
-    await warte(e.sicht, `!!(${URL_FELD}) && !document.body.innerText.includes("Endpoints come from the LLM Endpoint Manager")`, "JSON Editor zeigt keine eigene Adressliste");
-    haupt = URL_FELD;
-    teile = `[[...document.querySelectorAll(".setting-item-name")].find((n) => n.textContent.trim() === "Endpoints" && n.checkVisibility()), ${URL_FELD}]`;
+    await warte(e.sicht, `!!(${URL_FELD_EIGEN}) && !document.body.innerText.includes("Endpoints come from the LLM Endpoint Manager")`, "JSON Editor zeigt keine eigene Adressliste");
+    await warte(e.sicht, EIGEN_AKTIV, "die eigene Adresse von JSON Editor wird nicht „active“");
+    haupt = URL_FELD_EIGEN;
+    teile = `[[...document.querySelectorAll(".setting-item-name")].find((n) => n.textContent.trim() === "Endpoints" && n.checkVisibility()), ${URL_FELD_EIGEN}]`;
   } else {
     const kopf = `[...document.querySelectorAll(".setting-item")].find((z) => z.querySelector(".setting-item-name")?.textContent.trim() === "Endpoints come from the LLM Endpoint Manager" && z.checkVisibility())`;
     const wahl = `[...document.querySelectorAll('select[aria-label="Endpoint"]')].find((s) => s.checkVisibility())`;
@@ -621,7 +639,7 @@ async function sequenz(l: Lauf, herkunft: Herkunft): Promise<string> {
   if (daten.endpoints.length !== 1 || daten.endpoints[0]?.apiKey || daten.endpoints[0]?.model !== MODELL) throw new Error("data.json passt nicht zum Bild");
   await warte(l.ws, `!app.plugins.plugins[${q(GHOSTLINE)}].settings.choice?.endpointId`, "in Ghostline wurde ein Endpunkt gewählt");
   const schrift = await sequenzSchrift(l.ws, () => Promise.resolve(Math.min(listenSchrift, notizSchrift)), ergebnis.pixel_je_css);
-  await tasteSenden(l.ws, "Escape");
+  await tasteSenden(l.ws, "ESC");
   return ergebnisSchreiben(ziel, { ...ergebnis, ...schrift });
 }
 
