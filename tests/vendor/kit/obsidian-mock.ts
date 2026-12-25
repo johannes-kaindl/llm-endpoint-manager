@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.164.6, src/testing/obsidian-mock.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.168.0, src/testing/obsidian-mock.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Self-contained Obsidian test double for obsidian-kit.
 // - Zero external imports (NOT from "obsidian", NOT from "vitest").
 // - Consumed via vitest `resolve.alias` as a drop-in for `import ... from "obsidian"`,
@@ -1068,6 +1068,9 @@ export function debounce<T extends (...args: any[]) => any>(fnToDebounce: T, _ti
   // Ohne Wartezeit: ruft sofort; `run` und `cancel` haben nichts Wartendes, wie ein echter `Debouncer` ohne offenen Zeitgeber.
   return Object.assign(((...args: Parameters<T>) => fnToDebounce(...args)) as unknown as T, { run() {}, cancel() {} });
 }
+
+/** Die laufende Obsidian-Version des Doubles: der Floor der Plugins. */
+export const apiVersion = "1.16.2";
 
 export const Platform = {
   isMobile: false,

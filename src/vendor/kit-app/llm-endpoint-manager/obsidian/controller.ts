@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.164.6, src/apps/llm-endpoint-manager/obsidian/controller.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.168.0, src/apps/llm-endpoint-manager/obsidian/controller.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { Notice, type App, type Plugin } from "obsidian";
 import { t } from "../../../kit/i18n";
 import { MemorySecretStore, type SecretStore } from "../../../kit/secrets";
@@ -12,6 +12,7 @@ import { orphanSecretIds } from "../core/list-ops";
 import { configuredModelNames, loadSettings, newId, secretIdOf, toPersisted, type ManagedEndpoint, type ManagerSettings } from "../core/model";
 import { planMoveToFront } from "../core/cli-view";
 import { dropEmbeddingOnChatModels } from "../core/embedding-check";
+import { settingsUnread } from "../../../kit-obsidian/external-settings";
 import { materialize } from "../core/reachability";
 import { registerLlmEndpointManagerCli } from "./cli";
 import { PROBE_TIMEOUT_MS, clientFor, listModels, loadLmStudioModelKind, probeReachable } from "./http";
@@ -72,7 +73,8 @@ export class EndpointManagerController {
    *  geantwortet hat (ein schlafender LM Studio beim ersten Start heißt „noch nicht gelaufen"). Greift nur zu, wenn die Zeile bei der
    *  Rückkehr der Antwort noch dasselbe Modell trägt. */
   private async dropEmbeddingOnChatModels(): Promise<void> {
-    if (this.settings.migrations?.embeddingOnChatModels) return;
+    // data.json war nicht lesbar: die leere Liste hier ist nicht der Bestand, und die Marke würde sie überschreiben.
+    if (this.settings.migrations?.embeddingOnChatModels || settingsUnread(this.plugin)) return;
     const token = (sid: string): string | null => this.secrets.get(sid);
     const r = await dropEmbeddingOnChatModels(this.settings.endpoints, (ep) => {
       const m = materialize(ep, token);

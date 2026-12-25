@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.164.6, src/obsidian/safe-redirect-request.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.168.0, src/obsidian/safe-redirect-request.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /**
  * `createSafeRedirectRequest` (Welle 48, Task „Token-Kopf bei Weiterleitung auf fremden Ursprung in requestWithTimeout abfangen“): ein Ersatz für
  * `requestUrl`, der eine Weiterleitung auf einen anderen Ursprung nicht mit den Zugangs-Kopfzeilen mitgeht. Er hängt am Port `request` von
@@ -17,10 +17,10 @@
  *   Alles andere geht unverändert an `requestUrl` (Proxy, Zertifikate des Wirts, Verhalten wie bisher).
  * - **Weiterleitung 301/302/303/307/308 mit `Location`:** bei gleichem Ursprung (Schema, Host, Port) bleiben die Kopfzeilen; bei einem anderen bleibt nur eine Positivliste (`CROSS_ORIGIN_HEADERS`: Accept, Accept-Language,
  *   User-Agent, Range, If-None-Match, If-Modified-Since, Cache-Control, Content-Type) — jeder andere Name fällt, auch ein unbekannter Geheimnis-Name —, Benutzer und Passwort der Adresse fallen, und die Anfrage geht weiter (`crossOrigin: "strip"`, Vorgabe; der Objektspeicher
- *   hinter GitHub lehnt eine doppelte Anmeldung mit 400 ab) oder endet als Fehler (`"refuse"`).
+ *   hinter GitHub lehnt eine doppelte Anmeldung mit 400 ab) oder endet als Fehler (`"refuse"`); mit `"fetch"` (Anfragen mit API-Schlüssel, `keyedRequest`) geht sie über `fetch` ohne Weiterleitungen.
  * - **Abstieg von `https` auf `http` ist immer ein Fehler**, auch beim gleichen Host: der Aufrufer prüft sein Schema (`withBasicAuth`, `mayCarryCredentials`) nur für die erste Adresse.
  * - Bei 301/302 mit POST und bei 303 wird GET ohne Körper daraus, bei 307/308 bleiben Methode und Körper. Höchstens `maxRedirects` (Vorgabe 5) Sprünge.
- * - **Ohne Node** (mobil, `desktopRequire` liefert `null`) geht die Anfrage an `requestUrl` (`withoutNode: "plain"`, Vorgabe: die Lücke bleibt dort offen) oder endet als Fehler (`"refuse"`).
+ * - **Ohne Node** (mobil, `desktopRequire` liefert `null`) geht die Anfrage an `requestUrl` (`withoutNode: "plain"`, Vorgabe: die Lücke bleibt dort offen) oder endet als Fehler (`"refuse"`); mit `"fetch"` (Anfragen mit API-Schlüssel, `keyedRequest`) geht sie über `fetch` ohne Weiterleitungen.
  *
  * - **Zertifikate:** ein eigener `https.Agent` mit `rejectUnauthorized: true` je Transport, unabhängig von `NODE_TLS_REJECT_UNAUTHORIZED` im gemeinsamen Renderer (Review W1: ein anderes Plugin setzt sie auf 0). Vertraut wird
  *   `tls.getCACertificates("default")` plus `"system"` (der Speicher des Betriebssystems, gemessen: Node im Renderer kennt sonst nur die mitgelieferten Wurzeln). Ein Zertifikatsfehler endet mit einer verständlichen
@@ -29,11 +29,13 @@
  * ## Grenzen (ungemessen, siehe Messfragen im Bericht der Welle)
  *
  * Node-`https` benutzt den Proxy des Wirts nicht; eine Anfrage mit Zugangsdaten hinter einem Firmenproxy scheitert hier geschlossen, wo `requestUrl`
- * gelingt. Das Verhalten in Obsidian 1.15.1 gegen echten Objektspeicher ist nicht gemessen. Mobil (Capacitor) ist die Lücke offen. Gesetzt wird `User-Agent: obsidian`, wenn der Aufrufer keinen
+ * gelingt. Das Verhalten in Obsidian 1.15.1 gegen echten Objektspeicher ist nicht gemessen. Mobil (Capacitor) ist die Lücke nur mit `withoutNode: "fetch"` zu. Gesetzt wird `User-Agent: obsidian`, wenn der Aufrufer keinen
  * mitgibt (GitHub lehnt Anfragen ohne ab).
  */
 import { requestUrl, type RequestUrlParam, type RequestUrlResponse } from "obsidian";
+import { errorMessage } from "../kit/error-message";
 import { isSecretName } from "../kit/redact";
+import { bytesToBase64 } from "../kit/data-url";
 import { desktopRequire } from "./desktop-require";
 
 /** Eine einzelne Anfrage ohne Weiterleitung. Der Körper ist die ganze Antwort. */
@@ -48,8 +50,9 @@ export interface SafeRedirectOptions {
   crossOrigin?: "strip" | "refuse";
   /** Jede Anfrage gilt als eine mit Zugangsdaten (der Aufrufer weiß es, auch bei unbekanntem Kopfnamen). */
   always?: boolean;
-  /** Ohne Node: die Anfrage an `requestUrl` geben (Vorgabe) oder mit Fehler enden. */
-  withoutNode?: "plain" | "refuse";
+  /** Ohne Node: die Anfrage an `requestUrl` geben (Vorgabe), mit Fehler enden, oder (`"fetch"`) über `fetch` mit `redirect: "manual"`;
+   *  dort endet eine Weiterleitung als Fehler, und der Server muss CORS erlauben. */
+  withoutNode?: "plain" | "refuse" | "fetch";
   maxRedirects?: number;
   /** Frist je Sprung in Millisekunden (Vorgabe 60 000); `requestWithTimeout` setzt die Frist über alles. */
   hopTimeoutMs?: number;
@@ -60,7 +63,7 @@ export interface SafeRedirectOptions {
 }
 
 /** Stabile Kennung eines Fehlers dieses Ports, damit ein Aufrufer die (englische) Meldung nicht am Wortlaut erkennen muss. */
-export type TransportErrorCode = "redirect-downgrade" | "redirect-cross-origin" | "redirect-unusable" | "redirect-limit" | "certificate" | "no-answer" | "desktop-required";
+export type TransportErrorCode = "redirect-downgrade" | "redirect-cross-origin" | "redirect-unusable" | "redirect-limit" | "certificate" | "no-answer" | "desktop-required" | "cors";
 
 /** `args`: bei `redirect-limit` die Grenze, bei `certificate` Host und Zertifikatscode, bei `no-answer` die Frist in Millisekunden. */
 export class TransportError extends Error {
@@ -252,6 +255,41 @@ export function nextHop(
   return { next };
 }
 
+/** Eine Anfrage über `fetch`, die keiner Weiterleitung folgt (Gerät ohne Node): 3xx endet als `redirect-cross-origin`, ein Netz- oder CORS-Fehler wirft. */
+export async function fetchWithoutRedirect(params: RequestUrlParam, signal?: AbortSignal): Promise<RequestUrlResponse> {
+  const headers: Record<string, string> = { ...(params.headers ?? {}) };
+  if (params.contentType !== undefined && lacks(headers, "content-type")) headers["Content-Type"] = params.contentType;
+  // `fetch` nimmt keine Adresse mit Benutzer und Passwort an und nennt sie im Fehlertext: beides wird zur Kopfzeile, wie Node es tut.
+  const target = new URL(params.url);
+  if (target.username !== "" || target.password !== "") {
+    if (lacks(headers, "authorization")) headers["Authorization"] = `Basic ${bytesToBase64(new TextEncoder().encode(`${decoded(target.username)}:${decoded(target.password)}`))}`;
+    target.username = "";
+    target.password = "";
+  }
+  let res: Response;
+  try {
+    res = await window.fetch(target.href, { method: params.method ?? "GET", headers, redirect: "manual", ...(params.body !== undefined ? { body: params.body } : {}), ...(signal ? { signal } : {}) });
+  } catch (e) {
+    if (signal?.aborted) throw abortError();
+    const origin = target.origin;
+    throw new TransportError("cors", `no answer from ${origin} (${errorMessage(e)}). On this device a request with an API key only works if the server allows requests from the app (CORS): turn CORS on at the server, or check that it is reachable.`, [origin]);
+  }
+  if (res.type === "opaqueredirect" || REDIRECTS.has(res.status)) {
+    throw new TransportError("redirect-cross-origin", `the server at ${new URL(params.url).origin} answered with a redirect; this device cannot check where it leads, so nothing further was sent. Enter the final address.`);
+  }
+  const answer: Record<string, string> = {};
+  res.headers.forEach((v, k) => { answer[k.toLowerCase()] = v; });
+  return toResponse({ status: res.status, headers: answer, body: new Uint8Array(await res.arrayBuffer()) });
+}
+
+/** Teil einer Adresse entschlüsseln; ein kaputtes Prozentzeichen bleibt, wie es ist. */
+function decoded(part: string): string {
+  try { return decodeURIComponent(part); } catch { return part; }
+}
+
+/** Der eine Weg für Anfragen mit API-Schlüssel an einen LLM-Server: kein Sprung auf einen anderen Ursprung, ohne Node nur `fetch` ohne Folgen. */
+export const keyedRequest = (params: RequestUrlParam): Promise<RequestUrlResponse> => createSafeRedirectRequest({ crossOrigin: "refuse", withoutNode: "fetch" })(params);
+
 /** Siehe Dateikopf. Der Rückgabewert passt als `request` von `requestWithTimeout`. */
 export function createSafeRedirectRequest(options: SafeRedirectOptions = {}): (params: RequestUrlParam) => Promise<RequestUrlResponse> {
   const crossOrigin = options.crossOrigin ?? "strip";
@@ -261,6 +299,7 @@ export function createSafeRedirectRequest(options: SafeRedirectOptions = {}): (p
     if (options.always !== true && !hasCredentials(params)) return fallback(params);
     const transport = options.transport ?? safely(() => nodeTransport(options.hopTimeoutMs ?? 60_000));
     if (!transport) {
+      if (options.withoutNode === "fetch") return fetchWithoutRedirect(params);
       if (options.withoutNode === "refuse") throw new TransportError("desktop-required", "a request with credentials needs the desktop app (no safe redirect handling here)");
       return fallback(params);
     }

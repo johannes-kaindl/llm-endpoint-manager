@@ -1,7 +1,7 @@
 {
   "source": "obsidian-kit",
-  "version": "0.164.6",
-  "sha": "a7b590b",
+  "version": "0.168.0",
+  "sha": "80a98d1",
   "vendored": "index.ts, strings.ts, css.ts, api-types.ts, api.ts, cli-view.ts, embedding-check.ts, list-ops.ts, model-rows.ts, model.ts, provider.ts, reachability.ts, cli.ts, controller.ts, http.ts, settings-tab.ts",
   "license": "AGPL-3.0-or-later"
 }

@@ -1,4 +1,4 @@
-// vendored from code-kit@0.140.0, src/ts/pure/read-value.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.145.0, src/ts/pure/read-value.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Read one value of unknown origin (settings file, frontmatter, API answer, command argument) as the type you expect.
  *  No reader converts: `1` is not a string and `"true"` is not a boolean (`tryParseJson` is the one that parses). For conversion see `scalarToString`
  *  (`string-list`) and `parseNumeric` (`num`); for objects and lists see `is-record` and `string-list`.

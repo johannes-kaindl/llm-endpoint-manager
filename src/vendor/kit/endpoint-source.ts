@@ -1,4 +1,5 @@
-// vendored from obsidian-kit@0.164.6, src/pure/endpoint-source.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.168.0, src/pure/endpoint-source.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+import { normalizeEndpoint } from "./endpoint";
 import { hydrateEndpointSecrets, resolveActiveEndpointConfig, type EndpointConfig } from "./endpoint_config";
 import { mayCarryCredentials } from "./loopback";
 import type { SecretStore } from "./secrets";
@@ -176,6 +177,13 @@ export interface EndpointSourceResult {
    *  und die `id` ein nicht-leerer String ist (Formprüfung statt Vertrauen: ein Fremdplugin liefert vielleicht keine). Lokal, ohne `config` und ohne brauchbare `id` fehlt es: unbekannt bleibt unbekannt, nie geraten
    *  (Welle 34, Paket 9; vorher erriet jede Verbindung den Endpunkt aus `list()` und band bei einem unerreichbaren ersten Eintrag den falschen). */
   endpointId?: string;
+}
+
+/** Kennung des aufgelösten Endpunkts, für alles, was nur an diesem einen gilt (ein Modellname): die ID beim Endpoint Manager, ohne ihn die
+ *  Adresse der lokalen Zeile (deren `id` gibt es nur mit Schlüssel). `undefined`, wenn der Manager keine brauchbare ID liefert oder keiner aufgelöst ist. */
+export function endpointKeyOf(r: Pick<EndpointSourceResult, "kind" | "config" | "endpointId">): string | undefined {
+  if (!r.config) return undefined;
+  return (r.kind === "manager" ? r.endpointId : normalizeEndpoint(r.config.url)) || undefined;
 }
 
 /** Familie und gesendete Schreibweise eines Modells. `aliasOf` wird genau EINMAL aufgelöst —

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.164.6, src/obsidian/desktop-require.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.168.0, src/obsidian/desktop-require.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Node- und Electron-Module am Desktop, erst beim Aufruf geladen (Welle 47, D21): ein `import` auf Modulebene bräche das Plugin auf dem Telefon beim Laden.
 // Vorlage: docs-mirror `source-fs.ts`/`real-paths.ts`, mailstone `eml-probe.ts`, slide-deck `theme-source.ts` (viermal ein eigener `window.require`-Cast).
 // `null` heißt: nicht verfügbar (mobil, kein `require`, Modul fehlt). Wer das Modul braucht, entscheidet, ob er wirft oder ausweicht. Die Form `T` sagt der Aufrufer (`src/` hat kein `@types/node`).

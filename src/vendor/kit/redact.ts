@@ -1,4 +1,4 @@
-// vendored from code-kit@0.140.0, src/ts/pure/redact.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.145.0, src/ts/pure/redact.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // uebernommen aus ghostline/src/core/context.ts (redactText) und settings-assistant/src/core/secrets.ts (redactFields), 2026-10-09; vault-crews/src/core/redact.ts und llm-lab/src/core/redact_secrets.ts + redact_pii.ts (redactKeys, redactKeysInValue, createPiiRedactor), 2026-10-10
 import { escapeRegExp } from "./regexp-escape";
 /** Redaction of secrets, in two entry points (plus a reversible session for text): over free
@@ -76,17 +76,17 @@ export type RedactRules = readonly (readonly [RegExp, string])[];
 //    (`pallbearer`, `cupbearer`, `standardbearer` followed by a word of eight letters).
 // A written-out `\n`, `\t`, `\r` or `\u00XX` of a control or punctuation character (as in JSON text) is a boundary too: its last character would otherwise glue to the hit (Welle 50).
 // No lookbehind (iOS Safari before 16.4); every attempt reads at most the 12+ body characters of a run it then consumes, so the scan stays linear.
-const BEARER_RULE: readonly [RegExp, string] = [/(^|\\(?:[ntr]|u00(?:[0-2][0-9a-fA-F]|3[a-fA-F]|40|5[b-fB-F]|60|7[b-fB-F])|u202[89])|[^A-Za-z])(Bearer\s+[A-Za-z0-9._~+/=-]{8,})/gi, "Bearer [redacted-token]"];
-const KEY_RULE: readonly [RegExp, string] = [/(^|\\(?:[ntr]|u00(?:[0-2][0-9a-fA-F]|3[a-fA-F]|40|5[b-fB-F]|60|7[b-fB-F])|u202[89])|[^a-z])((?:sk|rk|pk|ghp|gho|github_pat|xoxb|xoxp)[-_][A-Za-z0-9_-]{12,})/g, "[redacted-token]"];
+const BEARER_RULE: readonly [RegExp, string] = [/(^|\\(?:[ntrbf]|u00(?:[0-2][0-9a-fA-F]|3[a-fA-F]|40|5[b-fB-F]|60|7[b-fB-F])|u202[89])|[^A-Za-z])(Bearer\s+[A-Za-z0-9._~+/=-]{8,})/gi, "Bearer [redacted-token]"];
+const KEY_RULE: readonly [RegExp, string] = [/(^|\\(?:[ntrbf]|u00(?:[0-2][0-9a-fA-F]|3[a-fA-F]|40|5[b-fB-F]|60|7[b-fB-F])|u202[89])|[^a-z])((?:sk|rk|pk|ghp|gho|github_pat|xoxb|xoxp)[-_][A-Za-z0-9_-]{12,})/g, "[redacted-token]"];
 const GLUED_LONG_KEY_RULE: readonly [RegExp, string] = [/(?:ghp|gho|github_pat|xoxb|xoxp)[-_][A-Za-z0-9_-]{12,}/g, "[redacted-token]"];
-const AKIA_RULE: readonly [RegExp, string] = [/(^|\\(?:[ntr]|u00(?:[0-2][0-9a-fA-F]|3[a-fA-F]|40|5[b-fB-F]|60|7[b-fB-F])|u202[89])|[^A-Z])(AKIA[0-9A-Z]{16})\b/g, "[redacted-token]"];
+const AKIA_RULE: readonly [RegExp, string] = [/(^|\\(?:[ntrbf]|u00(?:[0-2][0-9a-fA-F]|3[a-fA-F]|40|5[b-fB-F]|60|7[b-fB-F])|u202[89])|[^A-Z])(AKIA[0-9A-Z]{16})\b/g, "[redacted-token]"];
 
 // Further key shapes (Welle 50). Each body is as long as the provider's keys are at least, and alphanumeric where their keys are: `hf_hub_download`,
 // `hf_config…` and `gsk_init_context…` are identifiers and stay. These prefixes end no ordinary word, so they are read after any character; no body can
 // hold the prefix's separator or the match takes the whole run, so the scan stays linear. `AIza` follows the `AKIA` lead (a capital in front: tail of a
 // longer token). `ghs`/`ghu`/`ghr` want 30+ letters and digits: `ghs_count_total_items` is an identifier.
 const VENDOR_KEY_RULE: readonly [RegExp, string] = [/(?:gh[sur]_[A-Za-z0-9]{30,}|gsk_[A-Za-z0-9]{20,}|hf_[A-Za-z0-9]{30,}|xai-[A-Za-z0-9]{20,}|glpat-[A-Za-z0-9_-]{20,}(?:\.[0-9a-z]{2}\.[0-9a-z]{9})?)/gi, "[redacted-token]"];
-const GOOGLE_KEY_RULE: readonly [RegExp, string] = [/(^|\\(?:[ntr]|u00(?:[0-2][0-9a-fA-F]|3[a-fA-F]|40|5[b-fB-F]|60|7[b-fB-F])|u202[89])|[^A-Z])(AIza[0-9A-Za-z_-]{30,})/g, "[redacted-token]"];
+const GOOGLE_KEY_RULE: readonly [RegExp, string] = [/(^|\\(?:[ntrbf]|u00(?:[0-2][0-9a-fA-F]|3[a-fA-F]|40|5[b-fB-F]|60|7[b-fB-F])|u202[89])|[^A-Z])(AIza[0-9A-Za-z_-]{30,})/g, "[redacted-token]"];
 
 // A password (Welle 50). Only the password is the hit; user, host and label stay.
 //  - In an address behind `//`: everything between the first `:` of the userinfo and the last `@` of the authority.
@@ -98,11 +98,39 @@ const GOOGLE_KEY_RULE: readonly [RegExp, string] = [/(^|\\(?:[ntr]|u00(?:[0-2][0
 // label (`pass:`, `secret:`); trailing `, ; . )` are read as punctuation of the sentence.
 const URL_PASSWORD_RULE: readonly [RegExp, string] = [/(\/\/[^\s/?#:@"'<>`]*:)((?!\[redacted)[^\s/?#"<>`]+)(?=@(?!sha(?:1|256|384|512):[0-9a-fA-F]))/g, "[redacted-password]"];
 const BARE_PASSWORD_RULE: readonly [RegExp, string] = [
-  /((?:^|\\(?:[ntr]|u00(?:[0-2][0-9a-fA-F]|3[a-fA-F]|40|5[b-fB-F]|60|7[b-fB-F])|u202[89])|[\s"'`(=])(?!(?:mailto|mail|e-?mail|sip|sips|xmpp|tel|acct|to|from|cc|bcc|an|von|kontakt|contact|support|hilfe|help|sales|vertrieb|service|presse|press|billing|abuse|security|office|team|name|ansprechpartner|absender|adresse):(?![^\s@]{1,128}@(?:(?:\d{1,3}\.){3}\d|localhost)))[A-Za-z0-9._-]{1,64}:)((?=[^\s@]{0,127}[A-Za-z])(?=[^\s@]{0,127}[0-9!$%^&*+=~#])[^\s:/@"'<>`[\]]{6,128})(?=@(?:(?:[A-Za-z0-9-]{1,63}\.){1,8}[A-Za-z]{2,24}|(?:\d{1,3}\.){3}\d{1,3}|localhost)(?![A-Za-z0-9-]))/gi,
+  /((?:^|\\(?:[ntrbf]|u00(?:[0-2][0-9a-fA-F]|3[a-fA-F]|40|5[b-fB-F]|60|7[b-fB-F])|u202[89])|[\s"'`(=])(?!(?:mailto|mail|e-?mail|sip|sips|xmpp|tel|acct|to|from|cc|bcc|an|von|kontakt|contact|support|hilfe|help|sales|vertrieb|service|presse|press|billing|abuse|security|office|team|name|ansprechpartner|absender|adresse):(?![^\s@]{1,128}@(?:(?:\d{1,3}\.){3}\d|localhost)))(?:[A-Za-z0-9.-]{1,64}\\{1,8})?[A-Za-z0-9._-]{1,64}:)((?=[^\s@]{0,127}[A-Za-z])(?=[^\s@]{0,127}[0-9!$%^&*+=~#])[^\s:/@"'<>`[\]]{6,128})(?=@(?:(?:[A-Za-z0-9-]{1,63}\.){1,8}[A-Za-z]{2,24}|(?:\d{1,3}\.){3}\d{1,3}|localhost)(?![A-Za-z0-9-]))/gi,
   "[redacted-password]",
 ];
 const NAMED_PASSWORD_RULE: readonly [RegExp, string] = [
-  /((?:password|passwd|passwort|kennwort|\bpwd|_pwd|(?:\\(?:[ntr]|u00(?:[0-2][0-9a-fA-F]|3[a-fA-F]|40|5[b-fB-F]|60|7[b-fB-F])|u202[89]))pwd)(?:\\{0,8}["'])?[ \t]{0,8}[:=]{1,2}(?:\*\*)?[ \t]{0,8}(?:\\{0,8}["'`])?)((?![[{<*/.~]|\\{1,8}["'`]|\$[{(A-Z_]|process\.env|[A-Za-z_][A-Za-z0-9_.]{0,64}\()(?=[^\s"'`]{0,127}(?:[0-9]|[!#$%^&*+~?@][^\s"'`,;.)]))[^\s"'`]{5,}[^\s"'`,;.)\\])/gi,
+  /((?:password|passwd|passwort|kennwort|\bpwd|_pwd|(?:\\(?:[ntrbf]|u00(?:[0-2][0-9a-fA-F]|3[a-fA-F]|40|5[b-fB-F]|60|7[b-fB-F])|u202[89]))pwd)(?:\\{0,8}["'])?[ \t]{0,8}[:=]{1,2}(?:\*\*)?[ \t]{0,8}(?:\\{0,8}["'`])?)((?![[{<*/.~]|\\{1,8}["'`]|\$[{(A-Z_]|process\.env|[A-Za-z_][A-Za-z0-9_.]{0,64}\()(?=[^\s"'`]{0,127}(?:[0-9]|[!#$%^&*+~?@][^\s"'`,;.)]))[^\s"'`]{5,}[^\s"'`,;.)\\])/gi,
+  "[redacted-password]",
+];
+
+// Named credential fields and command lines (Welle 50, review 8). As above, group 1 is kept and group 2 is the secret.
+//  - `Authorization: Basic …` / `token …`: 8+ characters that hold a digit, `=`, `+`, `/` or a small letter followed by a capital ("Basic authentication" stays).
+//  - `x-api-key`, `api_key`, `apikey`, `client_secret` with `:` or `=`: 12+ characters with a digit; a property chain (`config.key2`) stays.
+//  - `curl … -u name:word` (same line), `--password word` (digit or symbol), `<password>word</password>` (no white space).
+//  - A JSON `"password": "two words 2"`: read to the closing quote when the value holds a space or an escaped quote and a digit.
+// Limits, decided: `pass:`/`PW:`, "the password is …", table rows and further key prefixes (no measured length) stay.
+const AUTH_HEADER_RULE: readonly [RegExp, string] = [
+  /([Aa](?:uthorization|UTHORIZATION)\\{0,8}["']?[ \t]{0,8}[:=][ \t]{0,8}\\{0,8}["']?(?:[Bb]asic|BASIC|[Tt]oken|TOKEN)[ \t]{1,8})((?=[A-Za-z0-9._~+/=-]{0,127}(?:[0-9=+/]|[a-z][A-Z]))[A-Za-z0-9._~+/=-]{8,})/g,
+  "[redacted-token]",
+];
+const API_FIELD_RULE: readonly [RegExp, string] = [
+  /((?:api[_-]?key|client[_-]?secret)(?:\\{0,8}["'])?[ \t]{0,8}[:=][ \t]{0,8}(?:\\{0,8}["'`])?)((?![A-Za-z_$][A-Za-z0-9_$]{0,64}\.[A-Za-z_$])(?![A-Za-z0-9._~+/=-]{0,127}\()(?=[A-Za-z0-9._~+/=-]{0,127}[0-9])[A-Za-z0-9._~+/=-]{12,})/gi,
+  "[redacted-token]",
+];
+const CURL_USER_RULE: readonly [RegExp, string] = [
+  /(\bcurl\b(?:[^\n\\]|\\[^\n]|\\\n){0,300}?[ \t](?:-u|--user)[ \t=]{1,8}(?:\\{0,8}["'])?[^\s:"'\\]{1,64}:)((?![$<{*[])[^\s"'`\\]{4,})/g,
+  "[redacted-password]",
+];
+const PASSWORD_FLAG_RULE: readonly [RegExp, string] = [
+  /((?:^|[ \t"'`]|\\(?:[ntrbf]|u00(?:[0-2][0-9a-fA-F]|3[a-fA-F]|40|5[b-fB-F]|60|7[b-fB-F])|u202[89]))--(?:password|passwd|passwort)[ \t]{1,8}(?:\\{0,8}["'`])?)((?![-$<{*[/.~\\])(?=[^\s"'`\\]{0,127}[0-9!#$%^&*+~?@])[^\s"'`\\]{6,})/gim,
+  "[redacted-password]",
+];
+const PASSWORD_ELEMENT_RULE: readonly [RegExp, string] = [/(<(?:password|passwort|kennwort|pwd)>)((?![$<{*[])[^<\s]{4,256})(?=<\/)/gi, "[redacted-password]"];
+const JSON_PASSWORD_RULE: readonly [RegExp, string] = [
+  /("(?:password|passwd|passwort|kennwort|pwd)"[ \t]{0,8}:[ \t]{0,8}")((?=(?:[^"\\\n]|\\[^"\n]){0,255}(?:[ \t]|\\"))(?=(?:[^"\\\n]|\\.){0,255}?[0-9])(?:[^"\\\n]|\\.){6,256})(?=")/gi,
   "[redacted-password]",
 ];
 
@@ -129,20 +157,28 @@ export const SECRET_REDACT_RULES: RedactRules = [
   VENDOR_KEY_RULE,
   GOOGLE_KEY_RULE,
   // Behind the key rules: a key that stands as a password is already a placeholder.
+  AUTH_HEADER_RULE,
+  API_FIELD_RULE,
+  PASSWORD_ELEMENT_RULE,
+  JSON_PASSWORD_RULE,
   URL_PASSWORD_RULE,
   BARE_PASSWORD_RULE,
   NAMED_PASSWORD_RULE,
+  // Behind the label rules: `curl -u a:password: x` would otherwise take the label for the password.
+  CURL_USER_RULE,
+  PASSWORD_FLAG_RULE,
 ];
 
 /** E-mail addresses. Not part of the default: whether an address is a secret depends on the
  *  consumer. Apply it as `[...SECRET_REDACT_RULES, EMAIL_REDACT_RULE]`. */
-export const EMAIL_REDACT_RULE: readonly [RegExp, string] = [/(^|\\(?:[ntr]|u00(?:[0-2][0-9a-fA-F]|3[a-fA-F]|40|5[b-fB-F]|60|7[b-fB-F])|u202[89])|[^A-Z0-9._%+-])([A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,})/gi, "[redacted-email]"];
+export const EMAIL_REDACT_RULE: readonly [RegExp, string] = [/(^|\\(?:[ntrbf]|u00(?:[0-2][0-9a-fA-F]|3[a-fA-F]|40|5[b-fB-F]|60|7[b-fB-F])|u202[89])|[^A-Z0-9._%+-])([A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,})/gi, "[redacted-email]"];
 
 // A rule whose regex puts the character in front of the hit in group 1 and the hit in group 2 (a lookbehind written out: iOS
 // Safari before 16.4 does not parse `(?<!…)` and the whole bundle fails to load, which is what eslint-plugin-obsidianmd's
 // `regex-lookbehind` guards against). The lead is kept, only the hit is replaced. Without it every start inside a long
 // run of local-part characters would scan to the end of the run, quadratic; with it only the start of a run is tried.
-const LEAD_RULES = new WeakSet<RegExp>([EMAIL_REDACT_RULE[0], BEARER_RULE[0], KEY_RULE[0], AKIA_RULE[0], GOOGLE_KEY_RULE[0], URL_PASSWORD_RULE[0], BARE_PASSWORD_RULE[0], NAMED_PASSWORD_RULE[0]]);
+const LEAD_RULES = new WeakSet<RegExp>([EMAIL_REDACT_RULE[0], BEARER_RULE[0], KEY_RULE[0], AKIA_RULE[0], GOOGLE_KEY_RULE[0], URL_PASSWORD_RULE[0], BARE_PASSWORD_RULE[0], NAMED_PASSWORD_RULE[0],
+  AUTH_HEADER_RULE[0], API_FIELD_RULE[0], CURL_USER_RULE[0], PASSWORD_FLAG_RULE[0], PASSWORD_ELEMENT_RULE[0], JSON_PASSWORD_RULE[0]]);
 
 /** The rules of ours whose match counts only when group 1 took part: without it the text stays. */
 const TAIL_RULES = new WeakSet<RegExp>([JWT_RULE[0]]);
@@ -514,7 +550,7 @@ export type PiiLabel = "EMAIL" | "IBAN" | "PHONE" | "URLCRED" | "CUSTOM";
  *  digits, phone normalisation). The regular expressions are GLOBAL and so carry `lastIndex`: copy one (`new RegExp(re.source, re.flags)`) before you run it. EMAIL and IBAN
  *  have a lead group (the character in front, group 1) and the hit as group 2. */
 export const PII_PATTERNS: readonly (readonly [Exclude<PiiLabel, "CUSTOM">, RegExp])[] = [
-  ["EMAIL", /(^|\\(?:[ntr]|u00(?:[0-2][0-9a-fA-F]|3[a-fA-F]|40|5[b-fB-F]|60|7[b-fB-F])|u202[89])|[^A-Za-z0-9._%+-])([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})/g],
+  ["EMAIL", /(^|\\(?:[ntrbf]|u00(?:[0-2][0-9a-fA-F]|3[a-fA-F]|40|5[b-fB-F]|60|7[b-fB-F])|u202[89])|[^A-Za-z0-9._%+-])([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})/g],
   ["IBAN", /(^|[^A-Z0-9])([A-Z]{2}\d{2}(?:[ ]?[A-Za-z0-9]{4}){2,7}(?:[ ]?[A-Za-z0-9]{1,4})?\b)/g],
   ["PHONE", /(?:\+\d{1,3}[ /-]?)?(?:\(?\d{2,5}\)?[ /-]?)\d{3,}(?:[ -]?\d{2,})+/g],
   ["URLCRED", /\/\/[^\s/?#"<>`]+@/g],

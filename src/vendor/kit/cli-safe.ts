@@ -1,4 +1,4 @@
-// vendored from code-kit@0.140.0, src/ts/pure/cli-safe.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.145.0, src/ts/pure/cli-safe.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // New in code-kit (Welle 48, A12), from settings-assistant `core/cli-view.ts` (`cliSafeValue`, `cliHiddenName`) and
 // llm-endpoint-manager `core/cli-view.ts` (`cliSafe`) in obsidian-kit `src/apps/`. What an answer that leaves the app (CLI,
 // plugin API, log) may show of a stored value. Stricter than a settings screen: a field with a secret name is LEFT OUT, not

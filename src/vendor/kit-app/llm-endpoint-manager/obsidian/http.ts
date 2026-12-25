@@ -1,10 +1,11 @@
-// vendored from obsidian-kit@0.164.6, src/apps/llm-endpoint-manager/obsidian/http.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.168.0, src/apps/llm-endpoint-manager/obsidian/http.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // uebernommen aus lingotuner/src/obsidian/http.ts (probeEndpoint/listModels/clientFor), 2026-09-13 — Abweichung: Pfad und Modell-Extraktion je Provider
 import { Platform } from "obsidian";
 import { classifyEndpointStatus, type EndpointStatus } from "../../../kit/endpoint_diagnostics";
 import { anthropicAuthHeaders, authHeaders, EndpointInsecureError, type EndpointConfig } from "../../../kit/endpoint_config";
 import { ANTHROPIC_VERSION } from "../../../kit/anthropic-wire";
 import { createCapabilityFetch } from "../../../kit-obsidian/request";
+import { keyedRequest } from "../../../kit-obsidian/safe-redirect-request";
 import { probeModelList } from "../../../kit-obsidian/endpoint-probe";
 import { realClock } from "../../../kit-obsidian/clock";
 import { fetchModelKind, parseModelKind, probeBaseUrl, type CapabilityFetch, type ModelKind } from "../../../kit/capabilities";
@@ -17,15 +18,15 @@ export const PROBE_TIMEOUT_MS = 5000;
 
 /** Transport für die Backend-/Capability-Probe (`probeEndpoint`, `fetchCapabilities` aus dem Kit): Status ≠ 2xx oder nicht parsebares JSON → `null`,
  *  nie ein Wurf (CapabilityFetch-Vertrag). Kit-Baustein `createCapabilityFetch` (Herkunft: diese Datei) mit der 5-s-Frist der Probe. */
-export const capabilityFetch: CapabilityFetch = createCapabilityFetch({ timeoutMs: PROBE_TIMEOUT_MS, timers: realClock });
+export const capabilityFetch: CapabilityFetch = createCapabilityFetch({ timeoutMs: PROBE_TIMEOUT_MS, timers: realClock, request: keyedRequest });
 
 /** Kopfzeilen der Probe: Anthropic nimmt den Schlüssel in `x-api-key` und verlangt `anthropic-version` (ohne sie 401/400),
- *  alle anderen Anbieter `Authorization: Bearer`. `requestUrl` läuft im Hauptprozess, der Browser-Header für CORS ist hier
- *  nicht nötig (er gehört in den Transport der Plugins, die aus dem Renderer senden). */
+ *  alle anderen Anbieter `Authorization: Bearer`. Mobil geht eine Anfrage mit Schlüssel über `fetch` (`safe-redirect-request`), dort antwortet Anthropic
+ *  nur mit `anthropic-dangerous-direct-browser-access` (wie `fetchEndpointContext`); am Desktop schadet die Kopfzeile nicht. */
 export function probeHeaders(cfg: EndpointConfig, provider: Provider): Record<string, string> {
   const target = { url: cfg.url, allowInsecureHttp: cfg.allowInsecureHttp };
   if (provider !== "anthropic") return authHeaders(cfg.apiKey, target);
-  return { ...anthropicAuthHeaders(cfg.apiKey, target), "anthropic-version": ANTHROPIC_VERSION };
+  return { ...anthropicAuthHeaders(cfg.apiKey, target), "anthropic-version": ANTHROPIC_VERSION, "anthropic-dangerous-direct-browser-access": "true" };
 }
 
 /** Wie `probeHeaders`, aber `null`, wenn der Schlüssel an diese Adresse nicht gehen darf (http an einen fremden Rechner ohne Freigabe des Endpunkts): die Probe fragt dann nicht an. */
