@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.168.0, src/apps/llm-endpoint-manager/core/list-ops.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.0, src/apps/llm-endpoint-manager/core/list-ops.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { needsInsecureHttpOptIn } from "../../../kit/endpoint_config";
 import { HIDDEN_ADDRESS } from "../../../kit/redact";
 import { urlCarriesCredentials } from "../../../kit/endpoint_diagnostics";

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.168.0, src/pure/shared-settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.0, src/pure/shared-settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { isRecord } from "./is-record";
 import { OUTPUT_DESTINATIONS } from "./output-target";
 import { normalizeVaultDir } from "./vault-path";

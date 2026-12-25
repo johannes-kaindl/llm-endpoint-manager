@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.168.0, src/apps/llm-endpoint-manager/obsidian/cli.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.0, src/apps/llm-endpoint-manager/obsidian/cli.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Die Befehle des Plugins am Obsidian-CLI (Vertrag: code-kit `cli-contract`, Anmeldung: obsidian-kit `cli-actions`). Jede Aktion übersetzt nur: Liste und
  *  Modelle kommen aus der Plugin-API v1, die Prüfung aus demselben Client wie die Zeile im Einstellungs-Tab, Kontextlänge und Modelltyp aus denselben
  *  Lesefunktionen wie deren Hinweise, die Reihenfolge aus derselben Funktion wie

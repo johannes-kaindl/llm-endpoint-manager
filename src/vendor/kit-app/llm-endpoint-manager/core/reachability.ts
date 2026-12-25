@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.168.0, src/apps/llm-endpoint-manager/core/reachability.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.0, src/apps/llm-endpoint-manager/core/reachability.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { normalizeEndpoint } from "../../../kit/endpoint";
 import type { EndpointConfig } from "../../../kit/endpoint_config";
 import { CAPABILITIES, type Capability, type EndpointTransport, type ManagedEndpoint } from "./model";

@@ -1,4 +1,4 @@
-// vendored from code-kit@0.145.0, src/ts/pure/anthropic-wire.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.148.1, src/ts/pure/anthropic-wire.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Origin: obsidian-kit `src/pure/anthropic-wire.ts` (0.71.0; the Claude transport exists since 0.62.0); moved to code-kit in Welle 28 with the
  *  logic unchanged — only these comments were translated.
  *
@@ -9,11 +9,11 @@
  *  redaction, idle deadline, think splitting and error classes changing.
  *
  *  What does NOT live here: the transport itself (`anthropic-transport.ts`, with `requestUrl`, the key and the browser headers) stays in
- *  obsidian-kit. This file has no imports and no I/O.
+ *  obsidian-kit. This file has no I/O.
  *
  *  Relation to `model-context.ts`: `parseAnthropicContext` reads `max_input_tokens` from `GET /v1/models`, `modelCapsFromList` reads
  *  `max_tokens`, `effort` and adaptive thinking from the same answer — same response, other fields, hence two functions. `model-context`
- *  imports {@link ANTHROPIC_VERSION} from here, so the value stands once. **Whoever vendors `model-context` needs this file too.**
+ *  imports {@link ANTHROPIC_VERSION} from here, so the value stands once. **Whoever vendors `model-context` needs this file too (and with it `is-record` and `read-value`).**
  *
  *  ── What is translated ───────────────────────────────────────────────────────────────────────
  *  Request: `system`/`developer` messages move into the `system` field (the API has no system role in the history), `tool` messages become
@@ -33,6 +33,7 @@
  *  in the middle of the round), the round goes out without a thinking block. */
 
 import { isRecord } from "./is-record";
+import { tryParseJson } from "./read-value";
 
 export const ANTHROPIC_VERSION = "2023-06-01";
 /** Upper bounds when neither the caller nor the model list names a `max_tokens`: a stream (timeouts are no issue there) and a full
@@ -151,8 +152,8 @@ function userBlocks(content: unknown): AnthropicBlock[] {
 
 function parseArguments(args: unknown): Record<string, unknown> {
   if (isRecord(args)) return args;
-  if (typeof args !== "string" || args.trim() === "") return {};
-  try { const j: unknown = JSON.parse(args); return isRecord(j) ? j : {}; } catch { return {}; }
+  const parsed = tryParseJson(args);
+  return isRecord(parsed) ? parsed : {};
 }
 
 interface Turn { role: "user" | "assistant"; blocks: AnthropicBlock[] }

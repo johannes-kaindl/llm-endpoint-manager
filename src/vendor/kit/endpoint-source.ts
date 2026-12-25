@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.168.0, src/pure/endpoint-source.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.0, src/pure/endpoint-source.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { normalizeEndpoint } from "./endpoint";
 import { hydrateEndpointSecrets, resolveActiveEndpointConfig, type EndpointConfig } from "./endpoint_config";
 import { mayCarryCredentials } from "./loopback";
@@ -97,6 +97,14 @@ export function isLlmEndpointManagerApi(x: unknown): x is LlmEndpointManagerApi 
   if (o.version !== LLM_ENDPOINT_MANAGER_API_VERSION) return false;
   return METHODS.every((m) => typeof o[m] === "function");
 }
+
+const noAnswer = { error: "unreachable" } as const;
+/** Was der Manager zeigt, solange er seine Einstellungen nicht gelesen hat: er ist da und nennt keinen Endpunkt. Fehlte die Schnittstelle, läse ein Abnehmer „kein Manager“ und schickte seinen Text an die alte lokale Liste, also an einen
+ *  Endpunkt, den dort niemand mehr gewählt hat. Sie hängt am Manager selbst (`waitingApi` in `external-settings`), damit sie auch Abnehmer mit einem älteren Kit schützt. */
+export const WAITING_ENDPOINT_MANAGER: LlmEndpointManagerApi = {
+  version: 1, list: () => [], get: () => null, on: () => () => undefined,
+  resolve: () => Promise.resolve(noAnswer), materialize: () => Promise.resolve(noAnswer), models: () => Promise.resolve(noAnswer), importEndpoints: () => Promise.resolve(noAnswer),
+};
 
 export interface EndpointChoice { endpointId?: string; model?: string }
 

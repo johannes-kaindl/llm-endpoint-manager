@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.168.0, src/pure/vault-path.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.0, src/pure/vault-path.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Vault-relative Pfade fügen und zerlegen — obsidian-frei, in Node testbar (PROF-OBS-03/04).
  *  Genau die drei Rechnungen, die im Ausgabe-Pfad jedes Export-Plugins vorkommen: Ordner
  *  normalisieren, Ordner + Dateiname fügen, Elternordner eines fertigen Pfads bestimmen.
@@ -88,6 +88,15 @@ export function joinVaultPath(dir: string | null | undefined, file: string): str
 export function vaultDirname(path: string): string {
   const i = path.lastIndexOf("/");
   return i < 0 ? "" : path.slice(0, i);
+}
+
+/** Wirft, wenn Windows unter diesem Pfad nichts Sichtbares anlegen kann: ein Doppelpunkt trennt dort den Dateinamen von einem NTFS-Datenstrom. Vor jedem Schreiben über `vault.adapter` rufen;
+ *  `vault.create` und `fileManager.renameFile` lehnen den Namen selbst ab. `isWindows` ist `Platform.isWin`; auf macOS und Linux ist der Name erlaubt.
+ *
+ *  Gemessen am 2026-12-25 mit Obsidian 1.16.2 unter Windows (windows-test-runner, Läufe 51692082165 und 51692562578): `adapter.write("12:30.md", …)` meldet Erfolg, im Ordner steht eine leere Datei `12`,
+ *  der Text liegt unsichtbar in ihrem Datenstrom. `exists` und Zurücklesen melden trotzdem Erfolg, ein Vergleich nach dem Schreiben findet den Verlust also nicht. */
+export function assertWritableName(path: string, isWindows: boolean): void {
+  if (isWindows && path.includes(":")) throw new Error(`Windows cannot save a name that contains ":": ${path}`);
 }
 
 /** Ist `path` die Ordnernotiz seines Elternordners, also eine Notiz, die wie ihr Ordner heißt (`Projekt/Projekt.md`)? Eine Konvention von Obsidian-Vaults, deshalb hier und nicht in code-kit (Schichtfrage: ck38b, Welle 38).

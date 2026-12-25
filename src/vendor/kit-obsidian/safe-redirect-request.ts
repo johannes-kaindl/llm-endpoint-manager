@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.168.0, src/obsidian/safe-redirect-request.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.0, src/obsidian/safe-redirect-request.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /**
  * `createSafeRedirectRequest` (Welle 48, Task „Token-Kopf bei Weiterleitung auf fremden Ursprung in requestWithTimeout abfangen“): ein Ersatz für
  * `requestUrl`, der eine Weiterleitung auf einen anderen Ursprung nicht mit den Zugangs-Kopfzeilen mitgeht. Er hängt am Port `request` von
@@ -63,12 +63,21 @@ export interface SafeRedirectOptions {
 }
 
 /** Stabile Kennung eines Fehlers dieses Ports, damit ein Aufrufer die (englische) Meldung nicht am Wortlaut erkennen muss. */
-export type TransportErrorCode = "redirect-downgrade" | "redirect-cross-origin" | "redirect-unusable" | "redirect-limit" | "certificate" | "no-answer" | "desktop-required" | "cors";
+export type TransportErrorCode = "redirect-downgrade" | "redirect-cross-origin" | "redirect-unusable" | "redirect-limit" | "certificate" | "no-answer" | "desktop-required" | "cors" | "bad-address";
 
 /** `args`: bei `redirect-limit` die Grenze, bei `certificate` Host und Zertifikatscode, bei `no-answer` die Frist in Millisekunden. */
 export class TransportError extends Error {
   constructor(readonly code: TransportErrorCode, message: string, readonly args: readonly string[] = []) {
     super(message);
+  }
+}
+
+/** Die Adresse zerlegt. Ohne sie: ein `new URL` nennt eine unlesbare Adresse im Fehler (WebKit im Text, Node als `input`), samt Benutzer und Passwort darin. */
+function parsedAddress(url: string): URL {
+  try {
+    return new URL(url);
+  } catch {
+    throw new TransportError("bad-address", "Invalid URL: the address of the server cannot be read. Check it in the settings; nothing was sent.");
   }
 }
 
@@ -95,7 +104,8 @@ export function hasCredentials(params: RequestUrlParam): boolean {
     const url = new URL(params.url);
     return url.username !== "" || url.password !== "";
   } catch {
-    return false;
+    // Nicht lesbar, aber mit `@`: dort können Benutzer und Passwort stehen. Der eigene Weg lehnt sie ab, ohne sie zu nennen.
+    return params.url.includes("@");
   }
 }
 
@@ -180,7 +190,7 @@ function nodeTransport(timeoutMs: number): RawTransport | null {
     new Promise<RawResponse>((resolve, reject) => {
       const signal = stream?.signal;
       if (signal?.aborted) { reject(abortError()); return; }
-      const secure = new URL(req.url).protocol === "https:";
+      const secure = parsedAddress(req.url).protocol === "https:";
       const lib = secure ? https : http;
       const out = lib.request(req.url, { method: req.method, headers: withContentLength(req.headers, req.body), timeout: timeoutMs, ...(secure ? { agent } : {}) }, (res) => {
         const chunks: Uint8Array[] = [];
@@ -260,7 +270,7 @@ export async function fetchWithoutRedirect(params: RequestUrlParam, signal?: Abo
   const headers: Record<string, string> = { ...(params.headers ?? {}) };
   if (params.contentType !== undefined && lacks(headers, "content-type")) headers["Content-Type"] = params.contentType;
   // `fetch` nimmt keine Adresse mit Benutzer und Passwort an und nennt sie im Fehlertext: beides wird zur Kopfzeile, wie Node es tut.
-  const target = new URL(params.url);
+  const target = parsedAddress(params.url);
   if (target.username !== "" || target.password !== "") {
     if (lacks(headers, "authorization")) headers["Authorization"] = `Basic ${bytesToBase64(new TextEncoder().encode(`${decoded(target.username)}:${decoded(target.password)}`))}`;
     target.username = "";
@@ -297,6 +307,7 @@ export function createSafeRedirectRequest(options: SafeRedirectOptions = {}): (p
   const fallback = options.fallback ?? requestUrl;
   return async (params) => {
     if (options.always !== true && !hasCredentials(params)) return fallback(params);
+    parsedAddress(params.url);
     const transport = options.transport ?? safely(() => nodeTransport(options.hopTimeoutMs ?? 60_000));
     if (!transport) {
       if (options.withoutNode === "fetch") return fetchWithoutRedirect(params);
@@ -334,6 +345,7 @@ export async function postWithoutForeignRedirect(
   transport: RawTransport | null = safely(() => nodeTransport(0)),
 ): Promise<number | null> {
   if (!transport) return null;
+  parsedAddress(url);
   let req: RawRequest = { url, method: "POST", body, headers: lacks(headers, "user-agent") ? { ...headers, "User-Agent": "obsidian" } : { ...headers } };
   const decoder = new TextDecoder();
   const emit = (bytes?: Uint8Array): void => {

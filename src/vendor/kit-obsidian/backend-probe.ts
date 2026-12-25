@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.168.0, src/obsidian/backend-probe.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.0, src/obsidian/backend-probe.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Backend-Erkennung für Obsidian: der `requestUrl`-Adapter für die pure Probe aus code-kit
  *  (`vendor/code-kit/pure/backend-probe`). Die Kopier-Kette, die hier endet, hieß in zehn
  *  Konsumenten `cachedProbe(url, model)` (Herkunft lingotuner `obsidian/http.ts`); der Adapter ist
@@ -24,11 +24,59 @@ export const requestUrlCapabilityFetch: CapabilityFetch = async (req) => {
   try { return { json: JSON.parse(res.text) as unknown }; } catch { return null; }
 };
 
+/** So lange wartet ein Aufrufer höchstens auf die Erkennung. Vor der ersten Anfrage an einen Endpunkt wartet das Gespräch auf sie; ein gesunder Server antwortet in Millisekunden. */
+export const BACKEND_PROBE_TOTAL_MS = 4000;
+
+export interface ObsidianBackendProbeOptions extends BackendProbeOptions {
+  /** Timer für die Frist; Default sind die Fenster-Timer (in einem Node-Test ohne `window` übergeben). */
+  timers?: TimeoutTimers;
+  /** So lange wartet ein Aufrufer höchstens, für alle Anfragen einer Erkennung zusammen. Default {@link BACKEND_PROBE_TOTAL_MS}. */
+  totalMs?: number;
+}
+
+/** So lange läuft eine Erkennung weiter, nachdem der Aufrufer nicht mehr wartet. */
+const BACKEND_PROBE_BACKGROUND_MS = 30_000;
+
+/** Eine Erkennung je Server. Der Aufrufer wartet höchstens `totalMs`; die Erkennung läuft danach im Hintergrund weiter (bis {@link BACKEND_PROBE_BACKGROUND_MS}), damit ein träger Server beim
+ *  nächsten Aufruf bekannt ist. Bräche sie mit der Frist ab, begänne jede von vorn und käme bei einem Server, der je Antwort über eine Sekunde braucht, nie ans Ende. Solange nichts Neues feststeht, gilt
+ *  das zuletzt erkannte Backend, sonst `unknown`. Gleichzeitige Aufrufe teilen sich den Lauf. */
+function probeWithDeadline(fetch: CapabilityFetch, opts: ObsidianBackendProbeOptions): (url: string, model: string) => Promise<BackendId | null> {
+  const now = opts.now ?? Date.now;
+  const timers = opts.timers ?? realClock;
+  let known: BackendId = "unknown";
+  let end = 0, patience = 0;
+  let cut = false;   // die laufende Erkennung kam nicht ans Ende: ihr `unknown` ist keine Antwort des Servers
+  let running: Promise<BackendId | null> | null = null;
+  const probe = createBackendProbe(async (req) => {
+    const left = end - now();
+    if (left <= 0) { cut = true; return null; }
+    const r = await withTimeout(fetch(req), left, timers);
+    if (!r.timedOut) return r.value;
+    cut = true;
+    return null;
+  }, opts);
+  return async (url, model) => {
+    if (running === null) {
+      cut = false;
+      end = now() + BACKEND_PROBE_BACKGROUND_MS;
+      patience = now() + (opts.totalMs ?? BACKEND_PROBE_TOTAL_MS);
+      running = probe(url, model).then((found) => {
+        if (found !== null && !(found === "unknown" && cut)) known = found;
+        return found === null ? null : known;
+      }).finally(() => { running = null; });
+    }
+    const left = patience - now();
+    if (left <= 0) return known;
+    const r = await withTimeout(running, left, timers);
+    return r.timedOut ? known : r.value;
+  };
+}
+
 /** Die Probe mit optionalem Schlüssel: ein Server mit Pflicht-Auth beantwortet `GET /api/v1/models` ohne
  *  `Authorization` nicht, das Backend bliebe `unknown`. Je Schlüssel eine eigene Instanz mit eigenem
  *  Zwischenspeicher, damit ein falscher Schlüssel kein gutes Ergebnis verdrängt (und umgekehrt). */
-export function createObsidianBackendProbe(opts?: BackendProbeOptions): (url: string, model: string, apiKey?: string, allowInsecureHttp?: boolean) => Promise<BackendId | null> {
-  const byKey = new Map<string, ReturnType<typeof createBackendProbe>>();
+export function createObsidianBackendProbe(opts: ObsidianBackendProbeOptions = {}): (url: string, model: string, apiKey?: string, allowInsecureHttp?: boolean) => Promise<BackendId | null> {
+  const byServer = new Map<string, ReturnType<typeof createBackendProbe>>();
   return (url, model, apiKey, allowInsecureHttp) => {
     const key = apiKey?.trim() ?? "";
     // Ein Schlüssel geht nur über https, an diese Maschine oder mit Freigabe des Endpunkts: sonst bleibt das Backend unbekannt (null), nichts wird gesendet.
@@ -37,11 +85,11 @@ export function createObsidianBackendProbe(opts?: BackendProbeOptions): (url: st
       if (e instanceof EndpointInsecureError) return Promise.resolve(null);
       throw e;
     }
-    const cacheKey = `${key}\n${allowInsecureHttp === true}`;
-    let probe = byKey.get(cacheKey);
+    const cacheKey = `${key}\n${allowInsecureHttp === true}\n${url}`;
+    let probe = byServer.get(cacheKey);
     if (!probe) {
-      probe = createBackendProbe(key === "" ? requestUrlCapabilityFetch : (req) => requestUrlCapabilityFetch({ ...req, headers: { ...auth, ...(req.headers ?? {}) } }), opts);
-      byKey.set(cacheKey, probe);
+      probe = probeWithDeadline(key === "" ? requestUrlCapabilityFetch : (req) => requestUrlCapabilityFetch({ ...req, headers: { ...auth, ...(req.headers ?? {}) } }), opts);
+      byServer.set(cacheKey, probe);
     }
     return probe(url, model);
   };

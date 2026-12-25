@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.168.0, src/obsidian/request.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.0, src/obsidian/request.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /**
  * `requestWithTimeout` (Welle 39, kw39b, Teil B): Obsidians `requestUrl` mit Frist und Fehler als Wert. Eine Anfrage liefert immer ein Ergebnis, nie einen Wurf:
  * `{ ok: true, status, headers, text, arrayBuffer, json() }` für 2xx, sonst `{ ok: false, kind, status, message, headers, text }` mit `kind`
@@ -49,6 +49,7 @@ import { createSafeRedirectRequest, hasCredentials, TransportError, type Transpo
 import { withTimeout, type TimeoutTimers } from "../kit/timeout";
 import { errorMessage } from "../kit/error-message";
 import { isSecretName, redactKeys, redactText } from "../kit/redact";
+import { tryParseJson } from "../kit/read-value";
 import { bytesToBase64 } from "../kit/data-url";
 import type { CapabilityFetch } from "../kit/capabilities";
 import { realClock } from "./clock";
@@ -222,15 +223,11 @@ function jsonParams(req: JsonRequest): RequestUrlParam {
   return out;
 }
 
-function parsed(text: string): unknown {
-  try { return JSON.parse(text) as unknown; } catch { return undefined; }
-}
-
 function jsonResponse(r: RequestResult): JsonResponse {
   const bytes = (): ArrayBuffer => (r.ok ? r.arrayBuffer : new ArrayBuffer(0));
   return {
     ok: r.ok, status: r.status, failure: r.ok ? null : r.kind, message: r.ok ? "" : r.message, headers: r.headers,
-    get json(): unknown { return parsed(r.text); },
+    get json(): unknown { return tryParseJson(r.text); },
     get text(): string { return r.text; },
     get arrayBuffer(): ArrayBuffer { return bytes(); },
     base64: () => (r.ok ? bytesToBase64(new Uint8Array(r.arrayBuffer)) : ""),

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.168.0, src/apps/llm-endpoint-manager/core/model-rows.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.0, src/apps/llm-endpoint-manager/core/model-rows.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { familyFromName, type FamilyId, type ModelFamilyId } from "../../../kit/sampling-profiles";
 import type { ApiModelInfo } from "../../../kit/endpoint-source";
 import type { ManagedEndpoint, StoredModel } from "./model";

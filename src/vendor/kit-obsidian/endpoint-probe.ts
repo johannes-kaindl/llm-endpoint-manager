@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.168.0, src/obsidian/endpoint-probe.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.0, src/obsidian/endpoint-probe.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Endpunkt-Probe `GET /v1/models` mit Frist → Diagnosestatus plus Modell-IDs aus derselben Antwort (W47 E6).
  *
  *  Bestes Exemplar koda-agent `core/llm/probe.ts` (`probeModels`: Status und Liste aus einem Aufruf). Die Klassifikation ist code-kit `classifyEndpointStatus`,
@@ -15,6 +15,7 @@ import { anthropicAuthHeaders, authHeaders, EndpointInsecureError, type Endpoint
 import { ANTHROPIC_VERSION } from "../kit/anthropic-wire";
 import { normalizeEndpoint } from "../kit/endpoint";
 import type { TimeoutTimers } from "../kit/timeout";
+import type { EndpointSourceResult } from "../kit/endpoint-source";
 import { requestJson, type JsonResponse } from "./request";
 import { createSafeRedirectRequest } from "./safe-redirect-request";
 import { realClock } from "./clock";
@@ -46,6 +47,8 @@ function probeInput(r: JsonResponse): ProbeInput {
   return { kind: "response", status: r.status, body: r.json };
 }
 
+const readable = (url: string): boolean => { try { new URL(url); return true; } catch { return false; } };
+
 /** Eine Probe; wirft nie. Die Klartexte des Status sind deutsch (code-kit), für andere Sprachen den `kind` abbilden. */
 export async function probeModelList(cfg: EndpointConfig, opts: ProbeModelListOptions = {}): Promise<ModelListProbe> {
   const base = normalizeEndpoint(cfg.url);
@@ -58,7 +61,8 @@ export async function probeModelList(cfg: EndpointConfig, opts: ProbeModelListOp
       : authHeaders(key, target));
   } catch (e) {
     if (!(e instanceof EndpointInsecureError)) throw e;
-    return { status: classifyEndpointStatus({ kind: "error", message: "the key is not sent unencrypted to this address" }), models: [] };
+    // Eine unlesbare Adresse (Port 99999) scheitert an derselben Prüfung; der Grund ist ein anderer. Die Adresse selbst steht nie im Text, sie kann ein Passwort tragen.
+    return { status: classifyEndpointStatus({ kind: "error", message: readable(cfg.url) ? "the key is not sent unencrypted to this address" : "the address cannot be read" }), models: [] };
   }
   const get = (path: string): Promise<JsonResponse> => requestJson(
     { url: `${base}${path}`, headers },
@@ -72,4 +76,11 @@ export async function probeModelList(cfg: EndpointConfig, opts: ProbeModelListOp
     : classifyEndpointStatus(probeInput(res));
   const models = res.ok ? (opts.extractModels ?? extractModelIds)(res.json) : [];
   return { status, models };
+}
+
+/** Die Probe einer aufgelösten Quelle (`llm.resolve()`): die Verbindungsart wählt die Kopfzeilen, die eine `EndpointConfig` allein nicht kennt. Ein Claude-Endpunkt bekäme sonst den Bearer, antwortete mit 401 und gälte
+ *  als nicht erreichbar (Welle 50, vault-retrieval). Ohne Endpunkt: `null`, keine Anfrage. */
+export async function probeSource(source: Pick<EndpointSourceResult, "config" | "transport">, opts: Omit<ProbeModelListOptions, "provider"> = {}): Promise<ModelListProbe | null> {
+  if (source.config === null) return null;
+  return probeModelList(source.config, { ...opts, provider: source.transport === "anthropic" ? "anthropic" : undefined });
 }

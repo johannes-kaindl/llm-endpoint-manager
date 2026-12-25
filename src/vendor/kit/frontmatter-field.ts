@@ -1,4 +1,4 @@
-// vendored from code-kit@0.145.0, src/ts/pure/frontmatter-field.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.148.1, src/ts/pure/frontmatter-field.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Origin: obsidian-letterhead@e500827 src/core/frontmatter.ts:63-84 (`norm`, `buildFmIndex`, `getField`), lifted and extended (Welle 36, h1, order 3 of the
 // hypertext-exporter design, spec sections 7.2, 7.3, 10, 14). Second carrier: epub-exporter src/core/frontmatter.ts (`ALIASES`, `pick`), which reads
 // the exact key only and therefore does not find `Titel` or `chapter title`; it stays as it is until the breadth moves it.
@@ -15,7 +15,7 @@
 //   * the dot is NOT stripped from a key (letterhead's `norm` removed `[\s_\-.]`): it is the path separator here. A flat key that contains a dot
 //     (`"Flach.Name"`) is found by the whole alias first, then the alias is read as a path. A letterhead note with a key like `Ihr.Zeichen` no
 //     longer matches the alias `ihrzeichen`; measured in letterhead's tests and sources 2026-11-19: no such key, no such alias.
-//   * keys are folded with `foldCase` (NFC, then lower/upper/lower), not with `toLowerCase`: an umlaut typed as `a` + U+0308 (macOS file names, pasted
+//   * keys are folded with `foldCase` (NFD, lower/upper/lower, NFC), not with `toLowerCase`: an umlaut typed as `a` + U+0308 (macOS file names, pasted
 //     text) is the same key as the composed one, and `Straße` is `STRASSE`. Same reason `folder-scope` uses it; no second way to fold a name.
 //   * the index is a null-prototype object and is read by own key only: letterhead's `{}` answers `getField(idx, ["constructor"])` with `Object`
 //     (the function), a value that was never in the note. Measured by the "constructor" row of the hostile-input test.

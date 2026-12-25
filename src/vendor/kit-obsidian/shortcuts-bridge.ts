@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.168.0, src/obsidian/shortcuts-bridge.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.0, src/obsidian/shortcuts-bridge.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Die einzige Brücke von einem Obsidian-Plugin zu Apples on-device-Fähigkeiten (LLM, STT, OCR,
  *  TTS, Bildgenerierung) über Kurzbefehle — auf iOS gibt es keinen anderen Weg (JS-only,
  *  Codesigning, Nachbar-App-Server werden suspendiert). One-shot, kein Streaming, sichtbarer
@@ -10,7 +10,7 @@
  *  local-image-generator, transmute), registriert nichts. Eine statische Zählung der Handler je Repo zählt die Kopie fälschlich mit.
  *
  *  Extraktion aus dem Spike (`fm-spike/src/main.ts`, 2026-09-27, Messwerte in
- *  `FM-Spike Messungen.md`), verallgemeinert: EIN Besitzer je Fähigkeit verbaut die Brücke einmal
+ *  `docs/internal/shortcuts-bridge-messungen.md`), verallgemeinert: EIN Besitzer je Fähigkeit verbaut die Brücke einmal
  *  (Spec § Leitentscheidung) — Konsumenten fragen den Besitzer über dessen Anbieter-API, nie
  *  direkt über diese Datei. Ausnahme LLM-Weg (Entscheidung 2026-09-30): der Manager-Vertrag
  *  exponiert keine Brücke, dort baut der Konsument eine eigene Instanz (`protocolAction` =

@@ -1,4 +1,4 @@
-// vendored from code-kit@0.145.0, src/ts/pure/endpoint_diagnostics.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.148.1, src/ts/pure/endpoint_diagnostics.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { SECRET_REDACT_RULES, redactText, redactUrlCredentials } from "./redact";
 
 export type EndpointStatusKind =
@@ -74,8 +74,37 @@ export interface EndpointWarning { rule: string; message: string; }
 const PLACEHOLDER_IP = [/^192\.0\.2\./, /^198\.51\.100\./, /^203\.0\.113\./];
 
 /** Host und Port, wie sie vor dem Pfad stehen dürfen; alles andere dort ist vermutlich `nutzer:passwort`, abgeschnitten an einem
- *  Zeichen des Passworts (`/`, `?`, `#`, `\\`). */
-const HOST_AND_PORT = /^(\[[0-9a-fA-F:.%]*\]|[^:@[\]\s%]*)(:\d*)?$/;
+ *  Zeichen des Passworts (`/`, `?`, `#`, `\\`). Ein Doppelpunkt ohne Port gehört dazu: `user:/x@host`. */
+const HOST_AND_PORT = /^(\[[0-9a-fA-F:.]*(?:%[A-Za-z0-9._~%-]+)?\]|[^:@[\]\s%]*)(:\d+)?$/;
+
+/** `//models:latest@sha256:…` ist die Prüfsumme eines Abbilds, kein Rechner. */
+const IMAGE_DIGEST = /^@sha(?:1|256|384|512):[0-9a-f]/i;
+
+/** Steht in `s` ab `from` eine Adresse mit Nutzerteil? `lastAt` ist das letzte `@` in `s`. Hinter `//` ohne Schema (`bare`) zählt nur `nutzer:passwort@`,
+ *  denn ein Pfad darf `//models@latest` heißen. */
+function userInfoAt(s: string, from: number, lastAt: number, bare: boolean): boolean {
+  if (lastAt < from) return false;
+  let end = from;
+  while (end < s.length && !"/?#\\".includes(s.charAt(end))) end++;
+  const authority = s.slice(from, end);
+  const at = authority.indexOf("@");
+  if (bare) return at > 0 && authority.lastIndexOf(":", at) >= 0 && !IMAGE_DIGEST.test(authority.slice(at));
+  if (at >= 0) return true;
+  // `http:` vor `//` ist ein weiteres Schema, die Adresse dahinter liest der nächste Schritt
+  if (/^[a-z][a-z0-9+.-]*:$/i.test(authority) && /^[/\\]{2}/.test(s.slice(end, end + 2))) return false;
+  return !HOST_AND_PORT.test(authority);
+}
+
+/** Trägt `rest` (eine Adresse ohne ihr Schema) selbst einen Nutzerteil, oder eine Adresse, die in ihr steht? Mit EINEM Schrägstrich zählt nur ein Web-Schema
+ *  (`https:/user:pw@host`), sonst wäre `files/C:/max@home` eine Adresse. */
+function carriesUserInfo(rest: string): boolean {
+  const lastAt = rest.lastIndexOf("@");
+  if (userInfoAt(rest, 0, lastAt, false)) return true;
+  if (lastAt >= 0) {
+    for (const m of rest.matchAll(/(?:https?|wss?):[/\\]+|:[/\\]{2,}|[/\\]{2,}/gi)) if (userInfoAt(rest, m.index + m[0].length, lastAt, !m[0].includes(":"))) return true;
+  }
+  return false;
+}
 
 const decoded = (s: string): string => {
   try { return decodeURIComponent(s); } catch { return s; }
@@ -84,14 +113,14 @@ const decoded = (s: string): string => {
 /** Trägt die Adresse Zugangsdaten (`user:pass@`, `token@host`, geheimnisartiger Query-Name oder -Wert)? Gelesen wird EINE Adresse,
  *  auch ohne Schema oder mit einfachem Schrägstrich, wie im Eingabefeld getippt — anders als {@link redactUrlCredentials}, das Fließtext
  *  liest und Passwörter mit `/ ? #` oder Leerraum übergeht. Wer eine Adresse speichert, weist eine solche ab; die Meldung aus
- *  {@link validateEndpointInput} (`credentials`) deckt den Bestand ab. **Grenze:** `user:12/x@host` sieht aus wie Host und Port. */
+ *  {@link validateEndpointInput} (`credentials`) deckt den Bestand ab. Eine Adresse in der Adresse (doppeltes Schema, Proxy mit Ziel im Pfad, auch
+ *  prozentkodiert) wird mitgelesen. **Grenzen:** `user:12/x@host` sieht aus wie Host und Port; umgekehrt gelten `http://host:/a@b` (Doppelpunkt
+ *  ohne Port) und ein Pfad mit doppeltem Schrägstrich wie `//llama3:8b@q4` als Nutzer und Passwort. */
 export function urlCarriesCredentials(url: string): boolean {
   const v = url.replace(/[\t\r\n]/g, "").trim();
   if (!v) return false;
   const rest = v.replace(/^(?:[a-z][a-z0-9+.-]*:)?[/\\]+/i, "");
-  const authority = rest.split(/[/?#\\]/, 1)[0] ?? "";
-  if (authority.includes("@")) return true;
-  if (!HOST_AND_PORT.test(authority) && rest.includes("@")) return true;
+  if (carriesUserInfo(rest) || (rest.includes("%") && carriesUserInfo(decoded(rest)))) return true;
   const query = rest.search(/[?#]/);
   if (query < 0) return false;
   return rest.slice(query + 1).split(/[?&#;]/).some((pair) => {

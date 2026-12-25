@@ -1,11 +1,11 @@
 {
   "source": "obsidian-kit",
-  "version": "0.168.0",
-  "sha": "80a98d1",
-  "code_kit_version": "0.145.0",
+  "version": "0.171.0",
+  "sha": "eb564ef",
+  "code_kit_version": "0.148.1",
   "vendored": "endpoint-source.ts, endpoint-secret-hook.ts, vault-path.ts, shared-settings.ts, output-target.ts, endpoint-origin.ts",
   "note": "Verbatim snapshot aus ZWEI Quellen (obsidian-kit + code-kit); welche Datei woher stammt, sagt ihr eigener Kopf. Never hand-edit. Pins in tools/kit-sync.json, re-vendor via tools/sync-kit.sh (zentrales kit-sync im Dach). version/sha gelten AUSSCHLIESSLICH fuer die unter \"vendored\" gelisteten Dateien. kit-obsidian/ siehe dortige VENDOR.json.",
-  "code_kit_sha": "0a21b37",
-  "code_kit_vendored": "anthropic-wire.ts, endpoint.ts, endpoint_config.ts, endpoint_diagnostics.ts, model-choice.ts, model-list-cache.ts, timeout.ts, i18n.ts, reasoning.ts, capabilities.ts, sampling-profiles.ts, think-splitter.ts, secrets.ts, model-context.ts, is-record.ts, settings_schema.ts, error-message.ts, redact.ts, num.ts, regexp-escape.ts, typed-emitter.ts, data-url.ts, backend-probe.ts, cli-contract.ts, cli-safe.ts, loopback.ts, iso-date.ts, list-summary.ts, validate-input.ts, frontmatter-field.ts, string-list.ts, fold-case.ts, filename-template.ts, read-value.ts",
+  "code_kit_sha": "e69abf2",
+  "code_kit_vendored": "anthropic-wire.ts, endpoint.ts, endpoint_config.ts, endpoint_diagnostics.ts, model-choice.ts, model-list-cache.ts, timeout.ts, i18n.ts, reasoning.ts, capabilities.ts, sampling-profiles.ts, think-splitter.ts, secrets.ts, model-context.ts, is-record.ts, settings_schema.ts, error-message.ts, redact.ts, num.ts, regexp-escape.ts, typed-emitter.ts, data-url.ts, backend-probe.ts, cli-contract.ts, cli-safe.ts, loopback.ts, iso-date.ts, list-summary.ts, validate-input.ts, frontmatter-field.ts, string-list.ts, fold-case.ts, filename-template.ts, read-value.ts, sha256.ts",
   "license": "AGPL-3.0-or-later"
 }
