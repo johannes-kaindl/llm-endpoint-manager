@@ -37,3 +37,26 @@ npm run shots:check                              # must report no findings
 ```
 
 The recipe needs a display at least 900 px high (the settings window is set to 1000×900) and aborts with a message if the interface language is not English.
+
+## Store listing
+
+The pictures for the Obsidian store and the README clip are composed in clipwerk from recordings of this repo, made by `scripts/listing.ts` (`npm run listing`). It never touches the images above and uses no fake servers and no invented callers: the rows in **Plugins using these endpoints** come from Ghostline and JSON Editor, which the driver copies from their sibling repos (built state) into the staging vault and removes again. The output (`out/listing/`) is not tracked; next to each picture lies a JSON file with its size, the font size of the main spot, commit, versions and date.
+
+State: default theme in dark, no sidebars, no ribbon, no status bar. Desktop without zoom, three image pixels per CSS pixel; phone in Obsidian's mobile emulation, 440 × 956 (iPhone Pro Max), four image pixels per CSS pixel. The emulation is not the device.
+
+The pictures show `http://localhost:1234`, the address the **LM Studio** preset writes. The model server is given in `LISTING_LLM_ZIEL` (`host:port`); the driver forwards `127.0.0.1:1234` to it over TCP while it runs and stops if the port is taken. The name of that server appears in no picture and no log. `LISTING_MODELL` (default `qwen/qwen4-35b-a3b`) must already be loaded there: the driver reads `/api/v0/models` and stops instead of loading a model. On a real phone `localhost` is the phone itself; the phone pictures make no claim about reaching a server.
+
+| Recording | Must show |
+|---|---|
+| `zeile` | The row the preset adds: address, green status, **active**. |
+| `presets` | The same row down to the preset button **LM Studio**. |
+| `verbraucher` | `json-editor — chat` above `ghostline — chat` (on the phone only the first, Ghostline is desktop only). |
+| `vorher`, `nachher` | JSON Editor without the manager (its own address list) and with it (**Endpoints come from the LLM Endpoint Manager**, endpoint **automatic (first reachable)**). |
+| `<name>-mobil` | The same on the phone, whole screen. |
+| `einmal-eintragen/` | Sequence: click **LM Studio**, the row turns green, choose a model, switch to the note **Robin's birthday**, type `We could bake a `, Ghostline's suggestion appears. The run fails without a result if the suggestion is missing or cut off. |
+
+```bash
+(cd ../ghostline && npm run build) && (cd ../json-editor && npm run build)
+npm run build && npm run shots -- --setup
+LISTING_LLM_ZIEL=<host:port> npm run listing -- --port <port>   # everything; --only zeile,presets for a selection; --list
+```

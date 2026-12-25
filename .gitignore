@@ -8,3 +8,5 @@ data.json
 .superpowers/
 .shots.mjs
 .gui-smoke-insecure.mjs
+.listing.mjs
+out/
