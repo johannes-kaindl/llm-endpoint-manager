@@ -6,7 +6,18 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Changed
 
+- An endpoint with a token now shows as not reachable if its server redirects to another host, port or protocol, for example from `http` to `https`. On phones and tablets this applies to every redirect. Enter the final address instead.
+- On phones and tablets, checking an endpoint with a token only works if the server allows requests from the app (CORS). For Claude endpoints the plugin sends the header Anthropic requires for that; this was not measured on a phone.
 - Documentation, troubleshooting: the entry on `0.0.0.0` as an address now says that Obsidian on Windows refuses it. Use `127.0.0.1` for a server on the same computer.
+
+### Fixed
+
+- If the plugin's settings file (`data.json`) is damaged or half written when Obsidian starts, the plugin no longer replaces it with an empty endpoint list on its own.
+- A setting you change while settings from another device arrive through sync is no longer set back to the older value.
+
+### Security
+
+- On phones and tablets, a token is no longer sent on when the server redirects to another address.
 
 ## [0.18.0] — 2026-12-24
 
