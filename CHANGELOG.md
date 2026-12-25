@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.18.1] — 2026-12-25
+
 ### Changed
 
 - An endpoint with a token now shows as not reachable if its server redirects to another host, port or protocol, for example from `http` to `https`. On phones and tablets this applies to every redirect. Enter the final address instead.
