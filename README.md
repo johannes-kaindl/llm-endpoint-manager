@@ -8,7 +8,9 @@
 
 If several plugins in your vault talk to language models, each one normally asks you for the same server address and the same API token. LLM Endpoint Manager is the one place where you enter them once. A token you enter in the token field is not written to `data.json` — it lives in Obsidian's keychain. The endpoint address is stored there in plain text. A new address with a user name, password or key is not saved, whether you type it or another plugin imports it. Entries from earlier versions stay and show a warning; move their key into the token field. Other plugins reach the endpoint list through a small API. It owns endpoints, tokens, model lists and reachability checks; prompts, roles and requests with your content stay with the plugins that consume the API. The one prompt the manager sends itself is a fixed test question, and only when you click **Run test prompt** on an Apple Intelligence endpoint.
 
-<img src="https://raw.githubusercontent.com/johannes-kaindl/llm-endpoint-manager/main/docs/images/hero.png" width="820" alt="The settings window of LLM Endpoint Manager: a list of endpoints with LM Studio marked active and Ollama at position 2, each with a green status indicator, protocol, capability toggles and an Enabled switch">
+<p align="center"><img src="https://raw.githubusercontent.com/johannes-kaindl/llm-endpoint-manager/main/docs/images/hero-clip.webp" width="800" alt="The settings of LLM Endpoint Manager: a click on the preset LM Studio adds a server, a model is chosen for it, and in a note the separate plugin Ghostline suggests the next word in grey."></p>
+
+<p align="center">Pick a preset, choose a model, and other plugins can use the server. Ghostline, which suggests the grey word, is a separate plugin; no address was entered there. The pauses are edited for reading.</p>
 
 ## Features
 

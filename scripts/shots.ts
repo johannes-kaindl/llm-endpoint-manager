@@ -12,7 +12,7 @@
  * ```bash
  * npm run build && npm run shots -- --setup            # Vault aus dem Fixture bauen
  * # Obsidian mit Vault + englischer Oberflaeche starten (Zweitinstanz, eigener Port)
- * npm run shots -- --port 9324 [--only hero] [--out docs/images]
+ * npm run shots -- --port 9324 [--only endpoints] [--out docs/images]
  * ```
  *
  * Der Treiber stellt seinen Zustand selbst her: drei Endpunkte (zwei antworten aus Fake-
@@ -155,10 +155,6 @@ async function ausschnitt(win: Cdp, opts: { scrollTop?: number; scrollTo?: strin
   return { x: x0, y, width: opts.width ?? r.w - x0, height: r.bottom + (opts.padBottom ?? 16) - y };
 }
 
-async function win_scroll0(win: Cdp): Promise<void> {
-  await win.evaluate(`document.querySelector(".vertical-tab-content").scrollTop = 0; await new Promise((r) => setTimeout(r, 300)); return true;`);
-}
-
 async function aufnehmen(win: Cdp, name: string, box: Rect | undefined, outDir: string): Promise<void> {
   const png = await capture(win, box, 2);
   console.log(" ", await writeShot(win, name, png, { outDir, captureWidth: CAPTURE_WIDTH, thumbWidth: THUMB_WIDTH }));
@@ -228,22 +224,6 @@ async function main(): Promise<void> {
       return;
     }
     const want = (n: string): boolean => only === undefined || only === n;
-    if (want("hero")) {
-      // Ein Tastendruck aus der Umgebung kann im Suchfeld der Einstellungen landen („tt“ am 2026-11-12) und die Seitenleiste in eine Trefferliste
-      // verwandeln: Feld leeren, Fokus lösen, und das Bild nur aufnehmen, wenn es danach leer ist.
-      const suche = await settingsWin.evaluate<string>(`
-        const i = document.querySelector("input[placeholder^='Search settings']");
-        if (i && i.value) { i.value = ""; i.dispatchEvent(new Event("input", { bubbles: true })); }
-        if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
-        await new Promise((r) => setTimeout(r, 600));
-        return i ? i.value : "(kein Suchfeld)";
-      `);
-      if (suche !== "") throw new Error(`Das Suchfeld der Einstellungen ist nicht leer („${suche}“) — hero.png wird so nicht aufgenommen.`);
-      await win_scroll0(settingsWin);
-      const fenster = await settingsWin.evaluate<{ w: number; h: number }>(`return { w: innerWidth, h: innerHeight };`);
-      console.log(`  Fenster ${fenster.w}x${fenster.h}`);
-      await aufnehmen(settingsWin, "hero.png", { x: 0, y: 0, width: fenster.w, height: fenster.h }, outDir);
-    }
     if (want("endpoints")) {
       // Mit den höheren Zeilen seit Welle 32 passt der Bereich bis „Check connections“ nicht mehr in 900 px; nur für dieses Bild höher stellen.
       await setWindowSize(settingsWin, breite ?? WINDOW.width, ENDPOINTS_HEIGHT);

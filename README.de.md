@@ -8,7 +8,9 @@
 
 Sprechen mehrere Plugins in deinem Vault mit Sprachmodellen, fragt normalerweise jedes nach derselben Serveradresse und demselben API-Token. LLM Endpoint Manager ist der eine Ort, an dem du beides nur einmal einträgst. Ein Token aus dem Token-Feld steht nicht in der `data.json` — es liegt im Obsidian-Schlüsselbund. Die Endpunkt-Adresse steht dort im Klartext. Eine neue Adresse mit Benutzername, Passwort oder Schlüssel wird nicht gespeichert, ob du sie eintippst oder ein anderes Plugin sie importiert. Einträge aus früheren Versionen bleiben und zeigen eine Warnung; ihr Schlüssel gehört ins Token-Feld. Andere Plugins erreichen die Endpunkt-Liste über eine kleine API. Er besitzt Endpunkte, Tokens, Modell-Listen und Erreichbarkeits-Prüfungen; Prompts, Rollen und Anfragen mit deinen Inhalten bleiben bei den Plugins, die die API nutzen. Der einzige Prompt, den der Manager selbst sendet, ist eine feste Testfrage, und nur, wenn du an einem Apple-Intelligence-Endpunkt auf **Testlauf starten** klickst.
 
-<img src="https://raw.githubusercontent.com/johannes-kaindl/llm-endpoint-manager/main/docs/images/hero.png" width="820" alt="Das Einstellungsfenster von LLM Endpoint Manager: eine Endpunkt-Liste mit LM Studio auf erreichbar Platz 1 und Ollama auf Platz 2, je mit grünem Status-Indikator, Protokoll, Fähigkeiten-Schaltern und Aktiv-Schalter">
+<p align="center"><img src="https://raw.githubusercontent.com/johannes-kaindl/llm-endpoint-manager/main/docs/images/hero-clip.webp" width="800" alt="Die Einstellungen von LLM Endpoint Manager: Ein Klick auf die Vorlage LM Studio legt einen Server an, dazu wird ein Modell gewählt, und in einer Notiz schlägt das eigene Plugin Ghostline das nächste Wort in Grau vor."></p>
+
+<p align="center">Eine Vorlage wählen, ein Modell wählen, und andere Plugins können den Server nutzen. Ghostline, von dem das graue Wort kommt, ist ein eigenes Plugin; dort wurde keine Adresse eingetragen. Die Pausen sind zum Lesen geschnitten.</p>
 
 ## Features
 

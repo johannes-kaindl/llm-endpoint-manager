@@ -2,7 +2,7 @@
 
 This folder holds the images that `README.md` and `README.de.md` embed. This file is the **contract**: which images exist, what each must show, which class it belongs to, and how to record them again reproducibly. `readme_lint.py` (workspace tool, run as `npm run shots:check`) compares contract ↔ files ↔ README embeds.
 
-The plugin has no view of its own, so every image shows its settings tab. Since Obsidian 1.13 the settings tab is a window of its own; the recipe drives it through the workspace window (state) and captures the settings window.
+The plugin has no view of its own, so every image shows its settings tab; the clip at the top also shows a note. Since Obsidian 1.13 the settings tab is a window of its own; the recipe drives it through the workspace window (state) and captures the settings window.
 
 ## Status
 
@@ -12,11 +12,13 @@ The plugin has no view of its own, so every image shows its settings tab. Since 
 
 **2026-11-12 (later): `hero.png` and `endpoints.png` recorded once more** with demo data that matches the new note under the capabilities (the LM Studio demo row carries chat and vision, the Ollama demo row an embedding model, and the fake Ollama server says so), so neither picture shows an endpoint the plugin would warn about. `shots.ts` now refuses to take `hero.png` while the settings search box holds text.
 
+**2026-12-25: `hero.png` removed.** The clip `hero-clip.webp` stands in its place; its recipe is gone from `scripts/shots.ts`.
+
 ## Images
 
 | Datei | Klasse | referenziert von | muss zeigen |
 | --- | --- | --- | --- |
-| `hero.png` | hero | README (oben) | The whole settings window: the sidebar entry **LLM Endpoint Manager** selected, the **Help** row on top ("Open documentation" and the bug icon), the group **Endpoints** with the first two rows — **LM Studio (desktop)** at "active" and **Ollama (laptop)** at "reachable, position 2", each with its green status indicator, protocol, capability toggles and **Enabled** switch. Must explain without a caption that this is one list of endpoints for other plugins. |
+| `hero-clip.webp` | hero-video | README (oben), with a caption below | The README clip from clipwerk (`plugins/llm-endpoint-manager`, built with `bin/plugin-stueck llm-endpoint-manager`), from the recording `einmal-eintragen/` (§ Store listing; recorded at commit `347ea0b`, LLM Endpoint Manager 0.18.1, Ghostline 0.9.2, Obsidian 1.16.2): click the preset **LM Studio**, choose a model, then a note in which Ghostline suggests the next word. Every action is announced first, the rest of the window is dimmed. 12 s, 1280 px wide, animated WebP. `width="800"`, centered, right after the badges and the introduction. Not recorded by `npm run shots`, copied by hand. |
 | `endpoints.png` | feature | README § Features | The lower half of the endpoint list with **two rows of different role**: a reachable one ("reachable, position 2") and an unreachable one (red indicator, "not reachable", "token saved" with the change/remove icons, the warning icon), plus the add field and the preset buttons **LM Studio**, **Ollama**, **OpenAI-compatible cloud**, **Apple Intelligence (on-device)** and **Anthropic (Claude API)** (wrapped onto a second line, nothing cut off) and **Check connections**. The claim: reachability and order are two different things, and tokens show as "saved", never as a value. |
 | `models.png` | feature | README § Features | The **Models** group for one endpoint: model rows with a set **Family** ("Qwen 3.8"), a suggested one ("Suggested: Qwen 3.8", "Suggested: Gemma 4"), one row filled in **Other spelling of** (`qwen/qwen3.8-27b@4bit` → `qwen/qwen3.8-27b`) and the **Backend** row with **Detect**. |
 | `consumers.png` | feature | README § Features | The groups **API tokens** (keychain status text) and **Plugins using these endpoints** with two calling plugins, each with a capability and a time. The claim: you can see which plugin asked for what. |
@@ -32,7 +34,7 @@ The plugin has no view of its own, so every image shows its settings tab. Since 
 npm run build && npm run shots -- --setup        # build the vault from the fixture
 # start Obsidian with that vault, English interface (obsidian.json "language": "en" AND
 # localStorage["language"] = "en", then restart), own --user-data-dir, own debug port
-npm run shots -- --port <port> [--only hero|endpoints|models|consumers]
+npm run shots -- --port <port> [--only endpoints|models|consumers]
 npm run shots:check                              # must report no findings
 ```
 
@@ -40,7 +42,7 @@ The recipe needs a display at least 900 px high (the settings window is set to 1
 
 ## Store listing
 
-The pictures for the Obsidian store and the README clip are composed in clipwerk from recordings of this repo, made by `scripts/listing.ts` (`npm run listing`). It never touches the images above and uses no fake servers and no invented callers: the rows in **Plugins using these endpoints** come from Ghostline and JSON Editor, which the driver copies from their sibling repos (built state) into the staging vault and removes again. The output (`out/listing/`) is not tracked; next to each picture lies a JSON file with its size, the font size of the main spot, commit, versions and date.
+The pictures for the Obsidian store and the README clip are composed in clipwerk from recordings of this repo, made by `scripts/listing.ts` (`npm run listing`). It never touches the images above (the finished clip is copied to `hero-clip.webp` by hand) and uses no fake servers and no invented callers: the rows in **Plugins using these endpoints** come from Ghostline and JSON Editor, which the driver copies from their sibling repos (built state) into the staging vault and removes again. The output (`out/listing/`) is not tracked; next to each picture lies a JSON file with its size, the font size of the main spot, commit, versions and date.
 
 State: default theme in dark, no sidebars, no ribbon, no status bar. Desktop without zoom, three image pixels per CSS pixel; phone in Obsidian's mobile emulation, 440 × 956 (iPhone Pro Max), four image pixels per CSS pixel. The emulation is not the device.
 
