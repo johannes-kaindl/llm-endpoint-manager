@@ -4,6 +4,17 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Changed
+
+- If `data.json` is there but cannot be read (damaged or half synced), the plugin does not start. Until now it started with default settings. The file stays as it is. A notice names it and offers “Start over with default settings”, which keeps the damaged file under another name. As soon as a readable version arrives, for example from Obsidian Sync, the plugin starts by itself.
+- While the LLM Endpoint Manager waits for a readable `data.json`, plugins that get their endpoints from it send nothing to a model. Until now they could fall back to an older list of their own and send your text to an endpoint you no longer use. This also holds for plugins that have not been updated yet.
+
+### Fixed
+
+- If a settings change cannot be saved, for example on a full disk, a notice says so. Until now it was lost without a message when Obsidian closed.
+- If settings from another device replace a change you have just made, a notice says so.
+- Command line: a control character in an answer can no longer clear the terminal or cover earlier lines.
+
 ## [0.18.1] — 2026-12-25
 
 ### Changed
