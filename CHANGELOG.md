@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Changed
+
+- Documentation, troubleshooting: the entry on `0.0.0.0` as an address now says that Obsidian on Windows refuses it. Use `127.0.0.1` for a server on the same computer.
+
 ## [0.18.0] — 2026-12-24
 
 ### Added
