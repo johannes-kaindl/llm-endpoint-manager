@@ -519,7 +519,12 @@ async function jsonEditor(l: Lauf, stand: "vorher" | "nachher"): Promise<Rect> {
     await einstellungenZu(l);
   }
   await ein(l, JSON_EDITOR);
-  const e = await einstellungen(l, JSON_EDITOR, BEREICH_JSON);
+  let e = await einstellungen(l, JSON_EDITOR, BEREICH_JSON);
+  // Antwortet die Probe der Zeile vor der ersten Auflösung, bleibt dort „fallback 1“ stehen, bis die Einstellungen neu aufgehen.
+  if (stand === "vorher") {
+    await sleep(3000);
+    if (!(await e.sicht.evaluate<boolean>(`return !!(${EIGEN_AKTIV});`))) e = await einstellungen(l, JSON_EDITOR, BEREICH_JSON);
+  }
   let teile: string;
   let haupt: string;
   if (stand === "vorher") {
