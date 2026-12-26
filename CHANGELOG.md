@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Documentation
+
+- Troubleshooting and the README explain what to do when the plugin does not start because its settings file cannot be read. The plugin itself is unchanged.
+
 ## [0.18.2] — 2026-12-25
 
 ### Changed
