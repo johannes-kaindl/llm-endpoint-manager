@@ -19,6 +19,7 @@ Sprechen mehrere Plugins in deinem Vault mit Sprachmodellen, fragt normalerweise
 - **Tokens im Schlüsselbund, nie in deinen Notizen** — das Token-Feld schreibt direkt in den Obsidian-Schlüsselbund. Ohne funktionierenden Schlüsselbund ist das Feld gesperrt und sagt warum; Endpunkte ohne Token funktionieren weiter.
 - **Erreichbarkeit live** — jede Zeile zeigt einen Status-Indikator und beim Darüberfahren den Grund (Verbindung abgelehnt, Host nicht gefunden, Zeitüberschreitung, „antwortet, aber nicht wie eine Modell-API", Token abgelehnt). „Verbindungen prüfen“ testet alle Zeilen neu. Eine erreichbare Zeile mit Modell zeigt außerdem die Kontextlänge des Modells („Kontext: geladen N · max M Token“), wenn der Server sie nennt (beim Claude-Endpunkt: „Kontext: max N Token“, gelesen aus der Modellliste der Anthropic-API).
 - **Modelltabelle** — je Endpunkt jedes Modell, das der Server meldet, plus die bereits konfigurierten. Setze die **Familie** eines Modells (aus dem Namen wird ein Vorschlag gemacht) und markiere es als **andere Schreibweise** einer zweiten Modell-ID, damit Plugins die ID senden, die du willst.
+- **Modellprofile** — Werte für ein oder mehrere Modelle (Temperatur, auch je Aufgabe, Sampling-Werte, Denkstufe, Kontextfenster, Antwortlänge), jeder wahlweise. Ein Profil weist du neben einem Modell zu; Plugins, die Profile kennen, übernehmen die Werte beim Wechsel auf das Modell, und ein im Plugin selbst gesetzter Wert geht vor. „Ins Modellprofil übernehmen“ in einem Plugin füllt nur, was das Profil offen lässt.
 - **Backend-Erkennung** — „Erkennen“ erkennt LM Studio, Ollama, Open WebUI oder einen schlichten OpenAI-kompatiblen Server mit rein lesenden Anfragen; es lädt nie ein Modell.
 - **Claude API (Anthropic)** — ein Preset legt die Claude API als eigenen Endpunkt-Typ an. Dein Anthropic-Schlüssel kommt in den Schlüsselbund, die Anfrage geht direkt von deinem Gerät an Anthropic (die native Messages-API, Antwort im Strom, Denken als Zusammenfassung). Nur Plugins mit Claude-Unterstützung sehen den Endpunkt; mehrere haben sie schon, darunter lingotuner, Koda, Slide Deck, Transmute, Settings Assistant und Image to Markdown. Siehe [Use the Claude API](https://github.com/johannes-kaindl/llm-endpoint-manager/blob/main/docs/claude-api.md).
 - **Sehen, wer ihn nutzt** — der Einstellungs-Tab listet, welche Plugins in dieser Sitzung nach einem Endpunkt gefragt haben und für welche Fähigkeit.
@@ -80,6 +81,7 @@ Das Plugin ergänzt nichts in der Befehlspalette und hat kein Ribbon-Icon; alles
 | Bilder (je Modell) | Ob das Modell Bilder liest: **automatisch**, **ja** oder **nein**. Plugins und Kommandozeile bekommen deine Wahl statt des aus dem Namen abgeleiteten Werts. | automatisch |
 | Andere Schreibweise von (je Modell) | Modell-ID, die Plugins stattdessen senden. | leer |
 | Backend (je Endpunkt) | Server-Software; **Erkennen** füllt es aus. | nicht gesetzt |
+| Profil (je Modell) | Modellprofil, dessen Werte Plugins für diesen Modellnamen nehmen, auf allen Endpunkten. | keines |
 
 ## Kommandozeile
 

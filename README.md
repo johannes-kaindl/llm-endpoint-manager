@@ -19,6 +19,7 @@ If several plugins in your vault talk to language models, each one normally asks
 - **Tokens in the keychain, never in your notes** — the token field writes straight into Obsidian's keychain. Without a working keychain the field is locked and says so; endpoints without a token keep working.
 - **Live reachability** — every row shows a status indicator and, on hover, the reason (connection refused, host not found, timeout, "answers, but not like a model API", token rejected). "Check connections" re-tests all rows. A reachable row with a model also shows the model's context length ("Context: loaded N · max M tokens") when the server reports it (for the Claude endpoint: "Context: max N tokens", read from the model list of the Anthropic API).
 - **Model table** — per endpoint, every model the server reports plus the ones you already configured. Set a model's **family** (a suggestion is offered from the model name) and mark it as **another spelling of** a second model id, so plugins send the id you prefer.
+- **Model profiles** — values for one or more models (temperature, also per task, sampling values, thinking level, context window, answer length), each optional. Assign a profile next to a model; plugins that know profiles take its values when you switch to that model, and a value you set in the plugin itself wins. Profiles from a plugin's “Copy into model profile” only fill what a profile leaves open.
 - **Backend detection** — "Detect" recognizes LM Studio, Ollama, Open WebUI or a plain OpenAI-compatible server with read-only requests; it never loads a model.
 - **Claude API (Anthropic)** — a preset adds the Claude API as an endpoint of its own kind. Your Anthropic key goes into the keychain, and the request goes from your device straight to Anthropic (the native Messages API, answers streamed, thinking shown as a summary). Only plugins that support Claude see the endpoint; several do already, among them lingotuner, Koda, Slide Deck, Transmute, Settings Assistant and Image to Markdown. See [Use the Claude API](https://github.com/johannes-kaindl/llm-endpoint-manager/blob/main/docs/claude-api.md).
 - **See who uses it** — the settings tab lists which plugins asked for an endpoint during the current session, and for which capability.
@@ -80,6 +81,7 @@ The plugin adds nothing to the command palette and has no ribbon icon; everythin
 | Images (per model) | Whether the model reads images: **automatic**, **yes** or **no**. Plugins and the command line get your choice instead of the value derived from the name. | automatic |
 | Another spelling of (per model) | Model id that plugins send instead of this one. | empty |
 | Backend (per endpoint) | Server software; **Detect** fills it in. | not set |
+| Profile (per model) | Model profile whose values plugins take for this model name, on every endpoint. | none |
 
 ## Command line
 
@@ -149,6 +151,7 @@ The contract is vendored into `src/vendor/kit/endpoint-source.ts` (from `obsidia
 - `materialize(id)` resolves one specific endpoint the caller already knows about (e.g. one the user picked explicitly).
 - `models(id)` lists the models a specific endpoint currently reports (cached until the endpoint changes or `force: true` is passed — the list does not expire on its own; `resolve()`/ `materialize()` use a separate 30 s reachability cache, so twelve plugins asking about the same server don't send twelve requests).
 - `modelList(id)` (additive, not part of the vendored v1 interface; `version` stays 1) does what `models(id)` does and also tells whether the endpoint is reachable: `{ models, reachable }`. `models: []` with `reachable: true` means the server answers but gives no list; with `reachable: false` it is off or unreachable — `models(id)` returns `[]` in both cases. It shares the cache and `force` with `models(id)`. A caller checks for the method (`typeof api.modelList === "function"`) and falls back to `models(id)` on an older manager. Errors are values as everywhere else.
+- `profileFor(model)` (additive) returns the profile assigned to a model name, or `null`. `adoptProfile(model, values)` (additive) writes values into that model's profile, or into a new one named after the model, and only where the profile leaves them open. A plugin calls it on an explicit click only, because a profile applies to every plugin. `changed` also fires for profile changes.
 - `importEndpoints` lets a caller (e.g. a migration from an older, plugin-local endpoint list) add or merge endpoint configs in bulk, including their secret values.
 - `on("changed", cb)` subscribes to endpoint list changes and returns an unsubscribe function.
 

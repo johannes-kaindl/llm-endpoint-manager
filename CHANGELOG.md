@@ -4,6 +4,15 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- **Model profiles.** A profile holds values for one or more models: temperature (also per task), top p, top k, min p, presence penalty, thinking level, context window and answer length, each optional. Create it under “Model profiles” and assign it next to a model under “Models”. Plugins that know profiles take the values when you switch to such a model; a value you set in the plugin itself wins. Without a profile nothing changes.
+- API: `profileFor(model)` and `adoptProfile(model, values)` (both additive, `version` stays 1).
+
+### Changed
+
+- `data.json` has a new key `profiles`. A second device on an older version drops it when it saves; the manager keeps a copy per device and puts the profiles back, with a notice.
+
 ## [0.18.3] — 2026-12-26
 
 ### Documentation

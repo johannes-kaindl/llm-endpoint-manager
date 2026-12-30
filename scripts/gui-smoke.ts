@@ -71,6 +71,9 @@ const PUNKTE = [
   "K5 Ohne Marke und ohne stummen Server: nach dem Neuladen nimmt das Plugin embedding vom Chat-Modell (LM Studio sagt llm), das Embedding-Modell behält es, die Marke steht danach",
   "N1 „Never steps in“ am zweiten Endpunkt (Klick): data.json trägt neverFallback, resolve(\"chat\") liefert bei totem erstem Endpunkt keinen Ersatz, die Zeile sagt „Not used automatically“; Haken weg → resolve liefert den zweiten",
   "N2 Bild-Server (comfy) mit Fähigkeit chat zeigt die Warnung",
+  "P1 Modellprofil im Tab anlegen, Temperatur und Denkstufe setzen, in der Modellzeile zuweisen: data.json und api.profileFor tragen beides",
+  "P2 Name ändern und in das Feld Temperatur wechseln: das Neuzeichnen lässt den Fokus dort",
+  "P3 data.json ohne `profiles` von außen (ältere Fassung auf einem zweiten Gerät): die Profile bleiben und stehen wieder in der Datei",
   "X1 data.json von außen vor dem ersten eigenen Speichern: eine ältere Datei bleibt ohne Wirkung",
   "X2 data.json von außen vor dem ersten eigenen Speichern: eine neuere Datei wird übernommen",
   "V1 Bild-Dropdown je Modellzeile: „ja“ wird als visionChoice gespeichert und steht nach dem Neuladen des Plugins noch da",
@@ -1154,6 +1157,56 @@ async function main(): Promise<void> {
     const u = await messeAlleEinstellungsSeiten(cdp, PLUGIN_ID, { lage: "Desktop" });
     zeichnePflicht(bilanz, PUNKTE.find((x) => x.startsWith("U1"))!, u.messung);
     zeichnePflicht(bilanz, PUNKTE.find((x) => x.startsWith("U2"))!, u.gegenprobe);
+
+    // --- P1-P3: Modellprofile (Welle 50) ------------------------------------------------------------------------------
+    console.log("\nP · Modellprofile");
+    const pDatei = join(vaultInfo.basePath, vaultInfo.configDir, "plugins", PLUGIN_ID, "data.json");
+    const pBild = async (name: string): Promise<void> => {
+      const dir = args.value("bilder");
+      if (!dir) return;
+      const shot = await settings!.cdp.send("Page.captureScreenshot", { format: "png" });
+      writeFileSync(join(dir, name), Buffer.from((shot.result as { data: string }).data, "base64"));
+    };
+    await cdp.evaluate(`
+      const p = app.plugins.plugins[${q(PLUGIN_ID)}].controller;
+      window.__pBestand = p.settings.endpoints;
+      p.settings.endpoints = [{ id: "p-ep", label: "gui-smoke P", url: "http://127.0.0.1:9", provider: "openai", capabilities: ["chat"], enabled: true, models: [{ id: "smoke-profile-model" }] }];
+      await p.saveSettings();
+      return true;
+    `);
+    settings = await reopenSettings(cdp, port, settings);
+    // Der Knopf öffnet den Namens-Dialog im aktiven Fenster.
+    const pNeu = await settings.cdp.evaluate<{ ok: boolean }>(`const root = ${settings.el("root")}; const b = ${settings.el(`Array.from(root.querySelectorAll("button")).find((x) => x.textContent === "New profile")`)}; if (!b) return { ok: false }; b.click(); await new Promise((r) => setTimeout(r, 800)); const m = [...new Set([activeDocument, document, root.ownerDocument])].flatMap((doc) => Array.from(doc.querySelectorAll(".modal"))).find((x) => !x.querySelector(".vertical-tab-content") && Array.from(x.querySelectorAll("button")).some((k) => k.textContent === "Create")); if (!m) return { ok: false }; const f = m.querySelector("input"); f.value = "Smoke"; f.dispatchEvent(new Event("input", { bubbles: true })); Array.from(m.querySelectorAll("button")).find((x) => x.textContent === "Create").click(); await new Promise((r) => setTimeout(r, 1500)); return { ok: true };`);
+    const pFeld = (label: string): string => `Array.from(root.querySelectorAll('.okit-collapsible-body [aria-label="${label}"]'))[0]`;
+    const pSet = async (label: string, value: string): Promise<boolean> => (await settings!.cdp.evaluate<{ ok: boolean }>(`const f = ${settings!.el(pFeld(label))}; if (!f) return { ok: false }; f.value = ${q(value)}; f.dispatchEvent(new Event("input", { bubbles: true })); f.dispatchEvent(new Event("change", { bubbles: true })); await new Promise((r) => setTimeout(r, 1000)); return { ok: true };`)).ok;
+    const pTemp = await pSet("Temperature", "0.4");
+    const pDenk = await pSet("Thinking level", "high");
+    const pZu = await settings.cdp.evaluate<{ ok: boolean }>(`const dd = ${settings.el(`root.querySelector('select[aria-label="Profile"]')`)}; if (!dd) return { ok: false }; dd.value = Array.from(dd.options).find((o) => o.textContent === "Smoke").value; dd.dispatchEvent(new Event("change", { bubbles: true })); await new Promise((r) => setTimeout(r, 1500)); return { ok: true };`);
+    const pStand = await cdp.evaluate<{ profile: unknown; datei: unknown }>(`const pl = app.plugins.plugins[${q(PLUGIN_ID)}]; const d = await pl.loadData(); return { profile: pl.api.profileFor("smoke-profile-model"), datei: d.profiles };`);
+    await settings.cdp.evaluate(`const t = ${settings.el(`root.querySelector(".okit-collapsible-title")`)}; t?.scrollIntoView({ block: "start" }); await new Promise((r) => setTimeout(r, 500)); return true;`);
+    await pBild("p1-profile.png");
+    const pJson = JSON.stringify(pStand);
+    record(PUNKTE.find((x) => x.startsWith("P1"))!, pNeu.ok && pTemp && pDenk && pZu.ok && pJson.includes('"temperature":0.4') && pJson.includes('"thinking":"high"') && pJson.includes('"models":["smoke-profile-model"]'), JSON.stringify({ pNeu, pTemp, pDenk, pZu, pStand }));
+
+    const pFokus = await settings.cdp.evaluate<{ aktiv: string | null; name: string | null }>(`
+      const name = ${settings.el(pFeld("Name"))};
+      const temp = ${settings.el(pFeld("Temperature"))};
+      if (!name || !temp) return { aktiv: null, name: null };
+      name.focus(); name.value = "Smoke zwei"; name.dispatchEvent(new Event("input", { bubbles: true }));
+      temp.focus();
+      await new Promise((r) => setTimeout(r, 2000));
+      const doc = temp.ownerDocument;
+      return { aktiv: doc.activeElement?.getAttribute("aria-label") ?? null, name: ${settings.el(pFeld("Name"))}?.value ?? null };
+    `);
+    record(PUNKTE.find((x) => x.startsWith("P2"))!, pFokus.aktiv === "Temperature" && pFokus.name === "Smoke zwei", JSON.stringify(pFokus));
+    await pBild("p2-fokus.png");
+
+    const pOhne = JSON.parse(readFileSync(pDatei, "utf-8")) as Record<string, unknown>;
+    delete pOhne.profiles;
+    writeFileSync(pDatei, JSON.stringify(pOhne, null, 2));
+    const pZurueck = await pollUntil<string>(cdp, `const t = await app.vault.adapter.read(${q(".obsidian/plugins/")} + ${q(PLUGIN_ID)} + "/data.json"); return JSON.parse(t).profiles?.length === 1 && app.plugins.plugins[${q(PLUGIN_ID)}].api.profileFor("smoke-profile-model") ? t : null;`, 20000, 500);
+    record(PUNKTE.find((x) => x.startsWith("P3"))!, pZurueck !== null, pZurueck === null ? "Profile fehlen nach dem Schreiben von außen" : "wieder in data.json");
+    await cdp.evaluate(`const p = app.plugins.plugins[${q(PLUGIN_ID)}].controller; for (const x of [...p.settings.profiles]) await p.deleteProfile(x.id); p.settings.endpoints = window.__pBestand; await p.saveSettings(); return true;`);
 
     // --- X1-X2: data.json von außen (Obsidian Sync vom anderen Gerät), frisch geladen und noch ohne eigenes Speichern ----------
     console.log("\nX · data.json von außen");

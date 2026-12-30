@@ -62,6 +62,9 @@ Ein frisches Profil startet im Restricted Mode und fragt nach dem Vertrauen in d
 | K3 | `embedding` an einem Modell, dessen Server nicht antwortet → gelber Hinweis „nicht prüfbar“, kein roter. |
 | K4 | Mit der Marke `migrations.embeddingOnChatModels` in den Einstellungen bleibt ein bewusst an einem Chat-Modell gesetztes `embedding` nach dem Neuladen des Plugins stehen (die Bereinigung läuft einmal je Bestand). |
 | K5 | Ohne Marke und ohne stummen Server nimmt das Plugin beim Neuladen `embedding` vom Chat-Modell (LM Studio sagt `llm`), das Embedding-Modell behält es, danach steht die Marke. |
+| P1 | Modellprofil im Tab anlegen (“New profile”), Temperatur und Denkstufe setzen, neben dem Modell unter “Models” zuweisen: `data.json` und `api.profileFor` tragen beides. |
+| P2 | Profilnamen ändern und direkt ins Feld Temperatur wechseln: Nach dem Neuzeichnen steht der Fokus noch dort, der neue Name im Feld. |
+| P3 | `data.json` von außen ohne `profiles` schreiben (ältere Fassung auf einem zweiten Gerät): Die Profile bleiben, stehen wieder in der Datei, eine Meldung sagt es. |
 
 Jeder Punkt zählt in der CORE-TEST-19-Bilanz (grün/rot/übersprungen). 0 übersprungene sind Pflicht für ein vollständiges Ergebnis.
 
