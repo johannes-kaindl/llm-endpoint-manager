@@ -1182,7 +1182,7 @@ async function main(): Promise<void> {
     const pTemp = await pSet("Temperature", "0.4");
     const pDenk = await pSet("Thinking level", "high");
     const pZu = await settings.cdp.evaluate<{ ok: boolean }>(`const dd = ${settings.el(`root.querySelector('select[aria-label="Profile"]')`)}; if (!dd) return { ok: false }; dd.value = Array.from(dd.options).find((o) => o.textContent === "Smoke").value; dd.dispatchEvent(new Event("change", { bubbles: true })); await new Promise((r) => setTimeout(r, 1500)); return { ok: true };`);
-    const pStand = await cdp.evaluate<{ profile: unknown; datei: unknown }>(`const pl = app.plugins.plugins[${q(PLUGIN_ID)}]; const d = await pl.loadData(); return { profile: pl.api.profileFor("smoke-profile-model"), datei: d.profiles };`);
+    const pStand = await cdp.evaluate<{ profile: unknown; datei: unknown }>(`const pl = app.plugins.plugins[${q(PLUGIN_ID)}]; const d = await pl.loadData(); return { profile: pl.api.profileFor?.("smoke-profile-model") ?? null, datei: d.profiles };`);
     await settings.cdp.evaluate(`const t = ${settings.el(`root.querySelector(".okit-collapsible-title")`)}; t?.scrollIntoView({ block: "start" }); await new Promise((r) => setTimeout(r, 500)); return true;`);
     await pBild("p1-profile.png");
     const pJson = JSON.stringify(pStand);
@@ -1204,9 +1204,9 @@ async function main(): Promise<void> {
     const pOhne = JSON.parse(readFileSync(pDatei, "utf-8")) as Record<string, unknown>;
     delete pOhne.profiles;
     writeFileSync(pDatei, JSON.stringify(pOhne, null, 2));
-    const pZurueck = await pollUntil<string>(cdp, `const t = await app.vault.adapter.read(${q(".obsidian/plugins/")} + ${q(PLUGIN_ID)} + "/data.json"); return JSON.parse(t).profiles?.length === 1 && app.plugins.plugins[${q(PLUGIN_ID)}].api.profileFor("smoke-profile-model") ? t : null;`, 20000, 500);
+    const pZurueck = await pollUntil<string>(cdp, `const t = await app.vault.adapter.read(${q(".obsidian/plugins/")} + ${q(PLUGIN_ID)} + "/data.json"); return JSON.parse(t).profiles?.length === 1 && app.plugins.plugins[${q(PLUGIN_ID)}].api.profileFor?.("smoke-profile-model") ? t : null;`, 20000, 500);
     record(PUNKTE.find((x) => x.startsWith("P3"))!, pZurueck !== null, pZurueck === null ? "Profile fehlen nach dem Schreiben von außen" : "wieder in data.json");
-    await cdp.evaluate(`const p = app.plugins.plugins[${q(PLUGIN_ID)}].controller; for (const x of [...p.settings.profiles]) await p.deleteProfile(x.id); p.settings.endpoints = window.__pBestand; await p.saveSettings(); return true;`);
+    await cdp.evaluate(`const p = app.plugins.plugins[${q(PLUGIN_ID)}].controller; for (const x of [...(p.settings.profiles ?? [])]) await p.deleteProfile(x.id); p.settings.endpoints = window.__pBestand; await p.saveSettings(); return true;`);
 
     // --- X1-X2: data.json von außen (Obsidian Sync vom anderen Gerät), frisch geladen und noch ohne eigenes Speichern ----------
     console.log("\nX · data.json von außen");
