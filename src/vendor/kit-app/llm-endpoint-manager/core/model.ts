@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.172.0, src/apps/llm-endpoint-manager/core/model.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.173.0, src/apps/llm-endpoint-manager/core/model.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { type AssignedModelProfile } from "../../../kit/model-profiles";
 import { nonEmptyTrimmed } from "../../../kit/read-value";
 import { arrayThen, validateSettings } from "../../../kit/settings_schema";
@@ -185,7 +185,8 @@ export function normalizeEndpointEntry(raw: unknown, mint: () => string): Manage
     enabled: r.enabled !== false,
   };
   if (model) out.model = model;
-  if (secretId) out.secretId = secretId;
+  // Nur eigene Einträge: data.json wird abgeglichen, und eine fremde Kennung nennte den Schlüssel eines anderen Plugins.
+  if (secretId.startsWith(`${SECRET_PREFIX}-`)) out.secretId = secretId;
   // Nur das wörtliche `true` bleibt: „1“, „yes“ oder ein String öffnet den Schlüsselweg nicht.
   if (r.allowInsecureHttp === true) out.allowInsecureHttp = true;
   if (r.neverFallback === true) out.neverFallback = true;

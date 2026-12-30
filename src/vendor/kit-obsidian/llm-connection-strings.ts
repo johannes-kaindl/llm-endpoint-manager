@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.172.0, src/obsidian/llm-connection-strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.173.0, src/obsidian/llm-connection-strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Default-Texte (EN/DE) für `LlmConnection.renderSettings` — nach dem Muster von
  *  `HELP_SETTING_TEXTS_EN/DE`. Ohne sie formulierte jeder Konsument rund 60 Texte selbst, obwohl
  *  „Reset“ oder „Open manager settings“ je Plugin nichts anderes heißen soll.
@@ -50,6 +50,8 @@ export interface LlmConnectionStrings {
   /** Text für ein lokales `kind: "no-endpoint"`. Optional, damit ein volles Bündel ohne dieses Feld
    *  weiter übersetzt; das Default-Bündel trägt es immer. */
   noEndpoint?: string;
+  /** Modellzeile einer Funktion, für die sich kein Endpunkt auflösen lässt. Optional wie `noEndpoint`. */
+  noFunctionEndpoint?: string;
   /** Text für `NoEndpointResult.reason === "transport-missing"`; bekommt den verlangten Transport. Optional wie `noEndpoint`. */
   transportMissing?: (transport: string) => string;
   /** Text zum Grund `insecure-key` (lokale Zeile: Schlüssel über ungesichertes http zu einem anderen Gerät). Optional wie `noEndpoint`. */
@@ -75,6 +77,7 @@ interface Texts {
   importLocal: string; imported: string; importFailed: string;
   // gemeinsam (Quelle und Liste)
   hintUnreachable: string; hintNoList: string; saved: string; refreshModels: string; saveFailed: string;
+  noFunctionEndpoint: string;
   emptyModel: string;
   contextLoaded: string; contextMax: string; contextLoadedOnly: string;
   // Endpunkt-Liste
@@ -98,6 +101,9 @@ interface Texts {
   topPHint: string;
   /** Herkunft eines Werts aus dem Profil des Modells; {0} = Name des Profils. */
   fromProfile: string;
+  /** Was das Feld bewirkt; steht vor dem Zustand. */
+  about: Record<"temperature" | "top_p" | "top_k" | "min_p" | "presence_penalty" | "reasoning_effort" | "max_tokens" | "seed", string>;
+  fieldLocked: string; effortSent: string; effortReplacesLevel: string; levelReplaced: string;
   reset: string; thinkingLevel: string; levels: Record<ThinkingLevel, string>;
   levelPicker: string; levelPickerDesc: string; requestSaveFailed: string; dormant: string; deleteDormant: string;
   lastRequest: string; lastRequestNone: string; copy: string; copied: string; deviationsOk: string; deviationsWarn: string;
@@ -138,6 +144,7 @@ function build(x: Texts, lang: "en" | "de"): LlmConnectionStrings {
     redactedNote: (n) => fmt(n === 1 ? x.redactedOne : x.redactedMany, String(n)),
     noManager: x.noManager,
     noEndpoint: x.noEndpoint,
+    noFunctionEndpoint: x.noFunctionEndpoint,
     keyBlocked: x.keyBlocked,
     transportMissing: (transport) => fmt(x.transportMissing, transport),
     managerErrors: x.managerErrors,
@@ -192,11 +199,19 @@ function build(x: Texts, lang: "en" | "de"): LlmConnectionStrings {
       modeHeading: (m) => x.modes[m],
       fieldName: (f, backend) => (f === "reasoning_effort" && backend === "anthropic" ? x.effortAnthropic : x.fields[f]),
       fieldDesc: (e) => {
-        let s = x.states[e.state];
+        let s = `${x.about[e.field]} ${x.states[e.state]}`;
         if (e.origin === "profile") s += ` ${fmt(x.fromProfile, e.source ?? "")}`;
         if (e.note) s += ` ${x.notes[e.note]}`;
         if (e.field === "top_p") s += x.topPHint;
         return s;
+      },
+      fieldLocked: x.fieldLocked, effortReplacesLevel: x.effortReplacesLevel,
+      thinkingLevelDesc: (e, backend, own) => {
+        const about = x.about.reasoning_effort;
+        if (own) return `${about} ${x.levelReplaced}`;
+        const wire = backend === "anthropic" ? "effort" : "reasoning_effort";
+        const sent = e.value !== undefined ? ` ${fmt(x.effortSent, wire, String(e.value))}` : "";
+        return `${about} ${x.states[e.state]}${e.note ? ` ${x.notes[e.note]}` : ""}${sent}`;
       },
       reset: x.reset, thinkingLevel: x.thinkingLevel, level: (l) => x.levels[l],
       levelFromProfile: (name) => fmt(x.fromProfile, name),
@@ -222,6 +237,7 @@ const EN: Texts = {
   choiceNoManager: "The chosen endpoint belongs to the LLM Endpoint Manager, which is not active. No request goes to a model until you enable the manager or remove the choice.", discardChoice: "Remove choice",
   importLocal: "Copy local endpoints into the manager", imported: "Copied: {0} new, {1} merged.", importFailed: "Copying failed.",
   hintUnreachable: "endpoint unreachable — no model list", hintNoList: "endpoint returns no model list — type the name",
+  noFunctionEndpoint: "No endpoint answers for this function, so there is no model list. With the LLM Endpoint Manager, an endpoint has to be set up for it.",
   saved: "saved", refreshModels: "Refresh models", saveFailed: "Could not save the endpoint list.",
   emptyModel: "— (server picks)",
   contextLoaded: "Context: loaded {0} · max {1} tokens", contextMax: "Context: max {0} tokens", contextLoadedOnly: "Context: loaded {0} tokens",
@@ -271,8 +287,21 @@ const EN: Texts = {
     "not-sent-ignored": "Not sent — measured to have no effect on this backend.",
     "not-sent-unsupported": "Not sent — this backend doesn't support it, or it's unmeasured.",
     "not-sent-unknown-family": "Not sent yet — waits for the model family (see above).",
-    "not-sent-no-value": "Not sent — no value is set for this field.",
+    "not-sent-no-value": "Empty, so nothing is sent and the server uses its own default. Type a value to send it.",
   },
+  about: {
+    temperature: "How much the answers vary: low is steadier, high is more varied.",
+    top_p: "Only the likeliest words up to this share (0 to 1) are considered.",
+    top_k: "Only this many of the likeliest words are considered.",
+    min_p: "Drops words that are far less likely than the best one (0 to 1).",
+    presence_penalty: "Makes words that already appeared less likely, so the model repeats itself less.",
+    reasoning_effort: "How much the model may think before it answers.",
+    max_tokens: "Longest answer in tokens (word pieces), thinking included.",
+    seed: "A fixed number makes answers to the same request repeatable, as far as the server supports it.",
+  },
+  fieldLocked: "That is why the field is locked.", effortSent: "Sent as {0} = {1}.",
+  effortReplacesLevel: "Your own value here replaces the thinking level.",
+  levelReplaced: "Your own thinking effort above replaces this level. Choose another level here or reset that value.",
   notes: {
     "raised-to-reserve": "Raised to the family's reserve so thinking can't eat the whole budget.",
     "raised-to-thinking-floor": "Raised to the family's floor while thinking (the vendor warns against greedy decoding).",
@@ -326,6 +355,7 @@ const DE: Texts = {
   importLocal: "Lokale Endpunkte in den Manager übernehmen", imported: "Übernommen: {0} neu, {1} zusammengeführt.",
   importFailed: "Übernahme fehlgeschlagen.",
   hintUnreachable: "Endpunkt nicht erreichbar — keine Modell-Liste", hintNoList: "Endpunkt gibt keine Modell-Liste heraus — Namen eintippen",
+  noFunctionEndpoint: "Für diese Funktion antwortet kein Endpunkt, deshalb gibt es keine Modell-Liste. Mit dem LLM Endpoint Manager muss ein Endpunkt dafür eingerichtet sein.",
   saved: "gespeichert", refreshModels: "Modelle neu laden", saveFailed: "Die Endpunkt-Liste konnte nicht gespeichert werden.",
   emptyModel: "— (Server wählt)",
   contextLoaded: "Kontext: geladen {0} · max {1} Token", contextMax: "Kontext: max {0} Token", contextLoadedOnly: "Kontext: geladen {0} Token",
@@ -375,8 +405,21 @@ const DE: Texts = {
     "not-sent-ignored": "Nicht gesendet — gemessen wirkungslos auf diesem Backend.",
     "not-sent-unsupported": "Nicht gesendet — dieses Backend kennt es nicht, oder es ist ungemessen.",
     "not-sent-unknown-family": "Noch nicht gesendet — wartet auf die Modellfamilie (siehe oben).",
-    "not-sent-no-value": "Nicht gesendet — für dieses Feld ist kein Wert gesetzt.",
+    "not-sent-no-value": "Leer, deshalb wird nichts gesendet und der Server nimmt seinen eigenen Standard. Ein eingetragener Wert wird gesendet.",
   },
+  about: {
+    temperature: "Wie stark die Antworten streuen: niedrig ist gleichmäßiger, hoch abwechslungsreicher.",
+    top_p: "Nur die wahrscheinlichsten Wörter bis zu diesem Anteil (0 bis 1) kommen infrage.",
+    top_k: "Nur so viele der wahrscheinlichsten Wörter kommen infrage.",
+    min_p: "Verwirft Wörter, die viel unwahrscheinlicher sind als das beste (0 bis 1).",
+    presence_penalty: "Macht schon vorgekommene Wörter unwahrscheinlicher, damit sich das Modell weniger wiederholt.",
+    reasoning_effort: "Wie viel das Modell vor der Antwort nachdenken darf.",
+    max_tokens: "Höchstlänge der Antwort in Tokens (Wortstücken), Nachdenken inbegriffen.",
+    seed: "Eine feste Zahl macht Antworten auf dieselbe Anfrage wiederholbar, soweit der Server das kann.",
+  },
+  fieldLocked: "Deshalb ist das Feld gesperrt.", effortSent: "Gesendet als {0} = {1}.",
+  effortReplacesLevel: "Dein eigener Wert hier ersetzt die Denkstufe.",
+  levelReplaced: "Dein eigener Denkaufwand darüber ersetzt diese Stufe. Wähle hier eine andere Stufe oder setze den Wert zurück.",
   notes: {
     "raised-to-reserve": "Angehoben auf die Reserve der Familie, damit das Denken nicht das ganze Budget aufbraucht.",
     "raised-to-thinking-floor": "Beim Denken auf die Untergrenze der Familie angehoben (der Hersteller warnt vor Greedy Decoding).",
@@ -431,6 +474,7 @@ export interface LlmConnectionStringsOverride {
   redactedNote?: (n: number) => string;
   noManager?: string;
   noEndpoint?: string;
+  noFunctionEndpoint?: string;
   transportMissing?: (transport: string) => string;
   keyBlocked?: string;
   /** Einzelne Manager-Gründe überschreiben; die übrigen bleiben Default. */
@@ -466,6 +510,7 @@ export function resolveLlmConnectionStrings(override?: LlmConnectionStringsOverr
     redactedNote: override.redactedNote ?? base.redactedNote,
     noManager: override.noManager ?? base.noManager,
     noEndpoint: override.noEndpoint ?? base.noEndpoint,
+    noFunctionEndpoint: override.noFunctionEndpoint ?? base.noFunctionEndpoint,
     keyBlocked: override.keyBlocked ?? base.keyBlocked,
     transportMissing: override.transportMissing ?? base.transportMissing,
     ...(base.managerErrors ? { managerErrors: { ...base.managerErrors, ...definedOnly(override.managerErrors) } } : {}),

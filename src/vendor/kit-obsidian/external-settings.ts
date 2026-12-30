@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.172.0, src/obsidian/external-settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.173.0, src/obsidian/external-settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /**
  * `data.json` von außen und von innen (Welle 47, erweitert Welle 50): neu einlesen, wenn die Datei von außen geschrieben wurde (Obsidian Sync vom anderen Gerät), nichts überschreiben, was sich
  * nicht lesen ließ, und sagen, wenn ein Speichern verloren ging.
@@ -67,6 +67,8 @@ const LOOK_AGAIN_MS = 5000;
 const LATE_MS = 500;
 /** So viele Zeichen eigener Stände bleiben gemerkt, mindestens aber zwanzig Stände: bei gesperrter Datei tippt jemand in ein Textfeld, und jeder Buchstabe ist ein Speichern. */
 const MINE_CHARS = 2_000_000;
+/** So lange wartet `kept` auf die laufende Prüfung eines Speicherns. */
+const KEPT_WAIT_MS = 5000;
 const CHECK_COMMAND = "check-settings-file";
 /** So lange bleibt der Hinweis auf ein verlorenes Speichern weg, nachdem er kam. */
 const REMIND_MS = 300_000;
@@ -120,6 +122,10 @@ export interface SettingsGate {
   look(): Promise<{ text: string | undefined; foreign: boolean }>;
   /** Ein `saveData` in `run` prüft und wiederholt der Aufrufer selbst: das Modul schreibt es nicht später nach. */
   alone<T>(run: () => T): T;
+  /** Wie oft die App bisher gespeichert hat; `kept` sagt, ob das seither Gespeicherte angekommen ist. */
+  calls(): number;
+  /** Trägt `data.json` das letzte Speichern? `kept`, wenn seit `since` keines kam oder die eigene Prüfung es bestätigt hat; sonst wird gelesen. `unknown`: die Datei ist gerade gesperrt, verloren ist damit nichts belegt. Wartet höchstens `KEPT_WAIT_MS`. */
+  kept(since: number): Promise<"kept" | "lost" | "unknown">;
 }
 const gates = new WeakMap<object, SettingsGate>();
 /** Nur für `save-checked`. `undefined`: das Plugin läuft ohne `watchExternalSettings`. */
@@ -194,6 +200,12 @@ export function watchExternalSettings(
   /** Beendet ein laufendes Warten sofort. */
   const waits = new Set<() => void>();
   const timers = new Set<number>();
+
+  /** Alle `saveData` der App und der Stand des letzten, als Text vom Zeitpunkt des Aufrufs. */
+  let calls = 0;
+  let lastCall: string | undefined;
+  /** Bis zu welchem Aufruf die eigene Prüfung den Stand in der Datei gesehen hat. */
+  let confirmed = 0;
 
   const host = plugin as unknown as Record<string, unknown>;
   /** Das `loadData` darunter, ohne Warten und ohne Wurf (`undefined`: nicht lesbar). */
@@ -473,6 +485,8 @@ export function watchExternalSettings(
   };
 
   wrap("saveData", (call, data) => {
+    calls++;
+    lastCall = JSON.stringify(data);
     if (!answered) return Promise.resolve();
     const quiet = alone;
     const early = !loaded && !crashed;
@@ -591,6 +605,7 @@ export function watchExternalSettings(
     toldAt = -Infinity;
     unconfirmed = missed = unseen = false;
     taken = undefined;
+    confirmed = calls;
     return "written";
   };
   /** Hält jemand die Datei fest, ist das Speichern nicht verloren, nur noch nicht zu prüfen: rund eine Minute lang wieder lesen. Ein zweites Speichern trüge eine neue Uhrzeit und schlüge damit eine jüngere Eingabe auf einem anderen Gerät. */
@@ -735,6 +750,24 @@ export function watchExternalSettings(
       return { text, foreign };
     },
     alone: (run) => { alone = true; try { return run(); } finally { alone = false; } },
+    calls: () => calls,
+    kept: async (since) => {
+      if (calls === since) return "kept";
+      if (saving !== null || work.size > 0) {
+        let timer: number | undefined;
+        const settle = async (): Promise<void> => { while (saving !== null || work.size > 0) await Promise.allSettled([...work, saving]); };
+        await Promise.race([settle(), new Promise<void>((done) => { timer = window.setTimeout(done, KEPT_WAIT_MS); })]);
+        window.clearTimeout(timer);
+      }
+      // Die eigene Prüfung hat ihn gesehen: was danach von außen kam, hat ihn nicht verloren.
+      if (confirmed === calls) return "kept";
+      const known = lastRead;
+      const { text, foreign, locked } = await look();
+      // Wie oben: das Lesen eben hat einen fremden Stand als bekannt gemerkt, die App bekäme ihn nie.
+      if (foreign) { lastRead = known; missed = true; void changed(); }
+      if (locked) return "unknown";
+      return text === lastCall ? "kept" : "lost";
+    },
   });
   if (options.waitingApi !== undefined && host["api"] === undefined) host["api"] = options.waitingApi;
   // Meldet Obsidian etwas, zählen die Versuche von vorn: die vorigen galten einer anderen Fassung.

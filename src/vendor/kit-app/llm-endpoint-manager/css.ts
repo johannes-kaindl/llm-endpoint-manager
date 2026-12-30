@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.172.0, src/apps/llm-endpoint-manager/css.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.173.0, src/apps/llm-endpoint-manager/css.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { DROPDOWN_MEASURE_CSS } from "../../kit-obsidian/dropdown-measure";
 import { COLLAPSIBLE_CSS } from "../../kit-obsidian/collapsible";
 import { PROMPT_TEXT_CSS } from "../../kit-obsidian/prompt-text";

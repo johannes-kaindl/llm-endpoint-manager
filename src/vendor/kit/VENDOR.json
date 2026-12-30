@@ -1,7 +1,7 @@
 {
   "source": "obsidian-kit",
-  "version": "0.172.0",
-  "sha": "7567eb9",
+  "version": "0.173.0",
+  "sha": "0d827fc",
   "code_kit_version": "0.152.0",
   "vendored": "endpoint-source.ts, endpoint-secret-hook.ts, vault-path.ts, shared-settings.ts, output-target.ts, endpoint-origin.ts, model-profile-list.ts",
   "note": "Verbatim snapshot aus ZWEI Quellen (obsidian-kit + code-kit); welche Datei woher stammt, sagt ihr eigener Kopf. Never hand-edit. Pins in tools/kit-sync.json, re-vendor via tools/sync-kit.sh (zentrales kit-sync im Dach). version/sha gelten AUSSCHLIESSLICH fuer die unter \"vendored\" gelisteten Dateien. kit-obsidian/ siehe dortige VENDOR.json.",

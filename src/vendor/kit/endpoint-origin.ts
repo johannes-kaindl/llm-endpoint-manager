@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.172.0, src/pure/endpoint-origin.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.173.0, src/pure/endpoint-origin.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { isLoopbackHost } from "./loopback";
 
 /** Der Ort einer Endpunkt-Adresse: Schema, Host und Port. Pfad, Schrägstrich am Ende, Groß- und Kleinschreibung und ein ausgeschriebener Standardport zählen nicht; `localhost`, `127.0.0.1` und `[::1]` sind derselbe

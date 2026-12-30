@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.172.0, src/obsidian/request-section.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.173.0, src/obsidian/request-section.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { Notice, Setting } from "obsidian";
 import { buildStatus, paintStatus, type StatusParts } from "./status-indicator";
 import { collapsibleSection, type CollapsibleStorage } from "./collapsible";
@@ -51,6 +51,12 @@ export interface RequestSectionStrings {
   /** `backend` (seit 0.63.0): der Wire-Name in der Klammer hängt am Backend — die Messages-API kennt `effort`, nicht `reasoning_effort`. */
   fieldName(field: FieldId, backend?: BackendId): string;
   fieldDesc(e: FieldExplain): string;
+  /** Optional: Zusatz an einem gesperrten Feld (das Backend führt es nicht oder es wirkt dort nicht). */
+  fieldLocked?: string;
+  /** Optional: Beschreibung unter „Denkstufe“; `e` ist die Zeile `reasoning_effort` der Auflösung, `own` = ein eigener Denkaufwand ersetzt die Stufe. */
+  thinkingLevelDesc?(e: FieldExplain, backend: BackendId, own: boolean): string;
+  /** Optional: Zusatz an der Zeile eines eigenen Denkaufwands, die nur dann neben der Denkstufe steht. */
+  effortReplacesLevel?: string;
   reset: string;
   thinkingLevel: string;
   level(l: ThinkingLevel): string;
@@ -118,6 +124,24 @@ const memoryStorage: CollapsibleStorage = (() => {
 
 const famKey = (f: FamilyId | null): FamilyKey => f ?? "unknown";
 const clone = (s: RequestSettings): RequestSettings => structuredClone(s);
+
+/** Nimmt eine Überschreibung heraus und räumt leer gewordene Ebenen ab (ändert `s`). */
+function dropOverride(s: RequestSettings, mode: ModeId, key: FamilyKey, field: FieldId): void {
+  const byFam = s.overrides[mode]?.[key];
+  if (!byFam) return;
+  delete byFam[field];
+  if (Object.keys(byFam).length === 0) delete s.overrides[mode]![key];
+  if (Object.keys(s.overrides[mode] ?? {}).length === 0) delete s.overrides[mode];
+}
+
+/** Ein leeres Feld nennt nur dann „leer“, wenn das Backend eine Eingabe auch senden würde; sonst den Grund, aus dem es gesperrt ist.
+ *  Ein Backend, das die Tabelle nicht kennt, zählt als „führt das Feld nicht“. */
+function explainEmpty(e: FieldExplain, backend: BackendId): FieldExplain {
+  if (e.state !== "not-sent-no-value") return e;
+  const support = BACKENDS[backend]?.fields[e.field];
+  if (support === "effective" || support === "accepted") return e;
+  return { ...e, state: support === "ignored" ? "not-sent-ignored" : "not-sent-unsupported" };
+}
 
 /** Prüft die Eingabe gegen die Grenze des Backends, das tatsächlich sendet (`top_p` an LM Studio und Ollama ab 0,1, sonst ab 0,01; code-kit 0.77.0).
  *  Ohne bekanntes Backend gilt die globale Grenze (`validateOverride` ohne dritten Wert). */
@@ -192,16 +216,20 @@ export function buildRequestSection(opts: RequestSectionOptions): void {
       ...(opts.maxTokens(mode) !== undefined ? { maxTokens: opts.maxTokens(mode) } : {}),
       overrides: ov,
     });
-    for (const e of resolved.explain) {
-      const s = new Setting(body).setName(st.fieldName(e.field, state.backend)).setDesc(st.fieldDesc(e));
-      const own = ov[e.field];
-      // `seed` hat nie einen Familien- oder Modus-Wert (er kommt nur aus einer Überschreibung): ohne Eingabe steht die Zeile immer auf „kein Wert“, und
-      // „nicht gesendet ⇒ gesperrt“ sperrte das Feld überall. Für `seed` entscheidet deshalb, wie das Backend das Feld führt: wirkungslos (`ignored`) oder
-      // unbekannt (`unsupported`) sperrt wie bei den anderen Feldern, `effective` und `accepted` lassen die Eingabe zu.
-      const seedSupport = e.field === "seed" ? BACKENDS[state.backend]?.fields.seed : undefined;
-      const notSent = e.field === "seed"
-        ? (seedSupport === undefined || seedSupport === "ignored" || seedSupport === "unsupported") && own === undefined
-        : e.state.startsWith("not-sent") && own === undefined;
+    // Eine Größe, ein Feld: Wo es die Denkstufe gibt, steht `reasoning_effort` nur noch da, wenn eine eigene Überschreibung sie ersetzt
+    // (gespeicherte Werte wirken weiter und bleiben zurücksetzbar).
+    const offered = thinkingLevels(state.family, state.backend, model);
+    for (const row of resolved.explain) {
+      const own = ov[row.field];
+      const isEffort = row.field === "reasoning_effort";
+      if (isEffort && own === undefined && offered.levels.length > 0) continue;
+      const e = explainEmpty(row, state.backend);
+      // Gesperrt ist, was das Backend oder die unbekannte Familie nicht nimmt; ein bloß leeres Feld lässt sich füllen.
+      const notSent = e.state.startsWith("not-sent") && e.state !== "not-sent-no-value" && own === undefined;
+      let desc = st.fieldDesc(e);
+      if (notSent && e.state !== "not-sent-unknown-family" && st.fieldLocked !== undefined) desc += ` ${st.fieldLocked}`;
+      if (isEffort && offered.levels.length > 0 && st.effortReplacesLevel !== undefined) desc += ` ${st.effortReplacesLevel}`;
+      const s = new Setting(body).setName(st.fieldName(e.field, state.backend)).setDesc(desc);
       s.addText((t) => {
         t.inputEl.dataset.field = e.field;
         t.setPlaceholder(e.value !== undefined ? String(e.value) : "");
@@ -221,29 +249,30 @@ export function buildRequestSection(opts: RequestSectionOptions): void {
       if (own !== undefined) {
         s.addExtraButton((b) => b.setIcon("rotate-ccw").setTooltip(st.reset).onClick(() => {
           const next = clone(opts.settings());
-          const byFam = next.overrides[mode]?.[key];
-          if (byFam) {
-            delete byFam[e.field];
-            if (Object.keys(byFam).length === 0) delete next.overrides[mode]![key];
-            if (Object.keys(next.overrides[mode] ?? {}).length === 0) delete next.overrides[mode];
-          }
+          dropOverride(next, mode, key, e.field);
           persist(next, () => opts.rerender());
         }));
       }
     }
     // Denkstufe je Modus: die Stufen des Modells (`thinkingLevels`), die gespeicherte durch `resolveThinkingLevel` darauf gebracht (nie still überschrieben, gespeichert wird bei einer Wahl).
     // Ohne Stufen (Haiku 4.5, Claude über Open WebUI) gibt es keine Zeile: sie zeigte etwas, das nie gesendet wird.
-    const offered = thinkingLevels(state.family, state.backend, model);
     if (offered.levels.length > 0) {
+      const effort = resolved.explain.find((r) => r.field === "reasoning_effort");
       const levelSetting = new Setting(body).setName(st.thinkingLevel);
-      // Kommt die Stufe aus dem Profil (keine eigene Wahl für dieses Modell), sagt die Zeile es.
+      // Kommt die Stufe aus dem Profil (keine eigene Wahl für dieses Modell), sagt die Zeile es; dahinter, was gesendet wird.
       const fromProfile = profileThinking(state.profile, mode);
-      if (fromProfile !== undefined && level === fromProfile && state.profile && st.levelFromProfile) levelSetting.setDesc(st.levelFromProfile(state.profile.name));
+      const desc: string[] = [];
+      if (fromProfile !== undefined && level === fromProfile && state.profile && st.levelFromProfile) desc.push(st.levelFromProfile(state.profile.name));
+      if (effort && st.thinkingLevelDesc) desc.push(st.thinkingLevelDesc(effort, state.backend, ov.reasoning_effort !== undefined));
+      if (desc.length > 0) levelSetting.setDesc(desc.join(" "));
       levelSetting.addDropdown((d) => {
         for (const l of offered.levels) d.addOption(l, st.level(l));
         d.setValue(resolveThinkingLevel(level, state.family, state.backend, model)).onChange((v) => {
           // Der Handler klont vorher: `withThinkingLevel` teilt `overrides` und was es nicht ändert mit dem Eingang, und das Ergebnis geht in `save`.
-          persist(withThinkingLevel(clone(opts.settings()), mode, v as ThinkingLevel, thinkingContext), () => opts.rerender());
+          const next = withThinkingLevel(clone(opts.settings()), mode, v as ThinkingLevel, thinkingContext);
+          // Wer eine Stufe wählt, will sie: ein eigener Denkaufwand dieses Modus und dieser Familie würde sie still ersetzen.
+          dropOverride(next, mode, key, "reasoning_effort");
+          persist(next, () => opts.rerender());
         });
       });
     }

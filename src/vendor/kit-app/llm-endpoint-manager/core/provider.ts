@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.172.0, src/apps/llm-endpoint-manager/core/provider.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.173.0, src/apps/llm-endpoint-manager/core/provider.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { extractModelIds } from "../../../kit/endpoint_diagnostics";
 import type { ApiModelInfo } from "../../../kit/endpoint-source";
 import type { BackendId } from "../../../kit/sampling-profiles";
@@ -63,8 +63,8 @@ export interface ProviderPreset {
 
 export const PRESETS: readonly ProviderPreset[] = [
   // Kein `embedding`: ein Endpunkt trägt ein Standardmodell, und das ist bei LM Studio ein Chat-Modell (Welle 33). Wer Embeddings will, legt einen eigenen Endpunkt mit dem Embedding-Modell an.
-  { label: "LM Studio", url: "http://localhost:1234", provider: "openai", capabilities: ["chat", "vision"] },
-  { label: "Ollama", url: "http://localhost:11434", provider: "ollama", capabilities: ["chat", "embedding"] },
+  { label: "LM Studio", url: "http://localhost:1234", provider: "openai", capabilities: ["chat", "vision"], backend: "lmstudio" },
+  { label: "Ollama", url: "http://localhost:11434", provider: "ollama", capabilities: ["chat", "embedding"], backend: "ollama" },
   { label: "OpenAI-compatible cloud", labelKey: "preset.cloud", url: "https://", provider: "openai", capabilities: ["chat"] },
   {
     label: "Apple Intelligence (on-device)", labelKey: "preset.apple", url: APPLE_SHORTCUTS_URL, provider: "apple-shortcuts", capabilities: ["chat"],

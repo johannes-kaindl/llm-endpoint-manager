@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.172.0, src/apps/llm-endpoint-manager/obsidian/settings-tab.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.173.0, src/apps/llm-endpoint-manager/obsidian/settings-tab.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Einstellungen, deklarativ: `getSettingDefinitions()` gibt die Seite der Kit-Übersicht (`settings-overview`) zurück, Hilfe-Zeile zuerst (UI-STANDARD § 8), die Überschriften sind die festen Bereichsnamen des Kits.
 // Zuordnung: Endpunkte, Modelle und API-Tokens → Verbindung (alles, was den Zugang zu den Servern ausmacht); „Plugins, die diese Endpunkte nutzen“ (Protokoll der letzten Aufrufer, rein lesend) → Erweitert (Diagnose).
 // Vier Zeilen liegen unter der Schwelle von 20: eine Seite mit zwei Abschnitten, keine Unterseiten. Alle Zeilen sind `render`-Hatches; jede Änderung ihres Zustands zeichnet über `refreshUi()` (`refreshSettingsTab`) neu.
@@ -19,14 +19,14 @@ import { createModelListCache, type ModelListCache } from "../../../kit/model-li
 import { endpointStatusText, endpointWarningText } from "../../../kit-obsidian/endpoint-status-text";
 import { authHeaders, EndpointInsecureError, needsInsecureHttpOptIn, type EndpointRole } from "../../../kit/endpoint_config";
 import { normalizeEndpoint } from "../../../kit/endpoint";
-import { BACKEND_IDS, BACKENDS, FAMILIES, FAMILY_IDS, MODE_IDS, MODEL_FAMILIES, THINKING_LEVELS, rangeFor, type BackendId, type FamilyId, type ThinkingLevel } from "../../../kit/sampling-profiles";
+import { BACKEND_IDS, BACKENDS, FAMILIES, FAMILY_IDS, MODE_IDS, MODEL_FAMILIES, THINKING_LEVELS, rangeFor, type BackendId, type FamilyId, type ThinkingLevel, resolveRequestParams } from "../../../kit/sampling-profiles";
 import { probeBaseUrl, probeEndpoint, type ModelKind } from "../../../kit/capabilities";
 import { embeddingVerdict, modelKindAskable } from "../core/embedding-check";
 import { CAPABILITIES, PROVIDERS, DEFAULT_SHORTCUT_NAME, DEFAULT_SHORTCUT_TIMEOUT_MS, labelFromUrl, newId, withProvider, type ManagedEndpoint, type Provider } from "../core/model";
 import { modelRows, setModelMeta, type ModelRow } from "../core/model-rows";
 import { PRESETS, capabilitiesForProvider } from "../core/provider";
 import { firstActiveUrl, materialize, standsInBlocked } from "../core/reachability";
-import { dropStaleInsecureOptIn } from "../core/list-ops";
+import { dropStaleInsecureOptIn, dropStalePresetBackend, hasPresetBackend } from "../core/list-ops";
 import { capabilityFetch, loadModelContext, loadModelKind } from "./http";
 import type { ModelContext } from "../../../kit/model-context";
 
@@ -187,7 +187,8 @@ export class LlmEndpointManagerSettingTab extends PluginSettingTab {
     for (const old of this.ctl.settings.endpoints) {
       if (old.id && !kept.has(old.id)) this.ctl.forgetEndpoint(old);
     }
-    this.ctl.settings.endpoints = dropStaleInsecureOptIn(this.ctl.settings.endpoints, this.complete(eps));
+    const before = this.ctl.settings.endpoints;
+    this.ctl.settings.endpoints = dropStalePresetBackend(before, dropStaleInsecureOptIn(before, this.complete(eps)));
   }
 
   /** Eigene Speicherung dieses Tabs: `saveSettings` meldet „changed“ synchron, der Tab soll darauf nicht
@@ -274,7 +275,7 @@ export class LlmEndpointManagerSettingTab extends PluginSettingTab {
       // ist nach Schlüssel indiziert, muss also hier gezielt invalidiert werden. `save()` invalidiert
       // nur `handle.invalidateUrl` (API-interne Caches, s. Kommentar dort); dieser Cache ist lokal
       // im Settings-Tab und lebt in `this.modelLists`, nicht im Handle.
-      d.onChange((v) => { this.modelLists.invalidate(normalizeEndpoint(cfg.url)); void save((e) => { withProvider(e, v as Provider); e.capabilities = capabilitiesForProvider(e.capabilities, v as Provider); }).then(() => this.refreshUi()); });
+      d.onChange((v) => { this.modelLists.invalidate(normalizeEndpoint(cfg.url)); void save((e) => { if (v !== e.provider && hasPresetBackend(e)) delete e.backend; withProvider(e, v as Provider); e.capabilities = capabilitiesForProvider(e.capabilities, v as Provider); }).then(() => this.refreshUi()); });
     });
     const caps = new Setting(host).setName(t("row.capabilities")).setDesc(t("row.capabilitiesDesc"));
     // Eigene Klasse statt `:has(.lem-cap)` in styles.css (Store-Befund „Avoid :has“, 0.2.3).
@@ -517,6 +518,12 @@ export class LlmEndpointManagerSettingTab extends PluginSettingTab {
       });
     });
     body.createDiv({ cls: "lem-row-note", text: t("profiles.emptyHint") });
+    for (const ep of this.ctl.settings.endpoints) {
+      if (!profile.models.some((id) => id === ep.model || ep.models?.some((m) => m.id === id))) continue;
+      const unsent = this.unsentLabels(profile, ep.backend, null);
+      // Ohne Backend proben manche Plugins selbst und senden den Wert doch: dann nicht behaupten, er gehe nie hinaus.
+      if (unsent.length > 0) body.createDiv({ cls: "lem-row-note", text: t(ep.backend ? "profiles.unsent" : "profiles.unsentAuto", ep.label, unsent.join(", ")) });
+    }
     for (const field of PROFILE_SAMPLING_FIELDS) {
       const range = rangeFor(field);
       this.openNumbers.push(applyNumberSetting(new Setting(body), {
@@ -572,6 +579,16 @@ export class LlmEndpointManagerSettingTab extends PluginSettingTab {
     this.refreshUi();
   }
 
+  /** Namen der im Profil gesetzten Werte, die an diesen Endpunkt nicht hinausgehen; die Auskunft gibt der Auflöser der Anfrage selbst. */
+  private unsentLabels(profile: AssignedModelProfile, backend: BackendId | undefined, family: FamilyId | null): string[] {
+    const { explain } = resolveRequestParams({ family, mode: "agent", backend: backend ?? "unknown", thinking: "off", profile });
+    return PROFILE_SAMPLING_FIELDS.filter((f) => {
+      const set = profile[f] !== undefined || (f === "temperature" && Object.keys(profile.temperatureByMode ?? {}).length > 0);
+      const state = explain.find((row) => row.field === f)?.state;
+      return set && (state === "not-sent-unsupported" || state === "not-sent-ignored");
+    }).map((f) => t(`profiles.${f}`));
+  }
+
   private renderModelRow(host: HTMLElement, cfg: ManagedEndpoint, row: ModelRow): void {
     const save = async (patch: { family?: FamilyId | null; aliasOf?: string | null; visionChoice?: "yes" | "no" | null }): Promise<void> => {
       const target = this.ctl.settings.endpoints.find((e) => e.id === cfg.id);
@@ -581,6 +598,9 @@ export class LlmEndpointManagerSettingTab extends PluginSettingTab {
       await this.own(() => this.ctl.saveSettings());
     };
     const setting = new Setting(host).setName(row.id);
+    const assigned = this.ctl.settings.profiles.find((p) => p.models.includes(row.id));
+    const unsent = assigned ? this.unsentLabels(assigned, cfg.backend, row.family ?? row.suggested ?? null) : [];
+    if (unsent.length > 0) setting.setDesc(t(cfg.backend ? "models.profileUnsent" : "models.profileUnsentAuto", unsent.join(", ")));
     setting.addDropdown((d) => {
       d.addOption("", row.suggested ? t("models.familySuggested", FAMILIES[row.suggested].label) : t("models.familyAuto"));
       for (const f of FAMILY_IDS) d.addOption(f, FAMILIES[f].label);
@@ -632,6 +652,8 @@ export class LlmEndpointManagerSettingTab extends PluginSettingTab {
     if (!target) return;
     if (backend) target.backend = backend; else delete target.backend;
     await this.own(() => this.ctl.saveSettings());
+    // Die Hinweise an Modellzeile und Profil hängen am Backend.
+    this.refreshUi();
   }
 
   /** `capabilityFetch` fragt nur `/api/config`, `/api/show`, `/api/v1/models`, `/api/v0/models`
@@ -647,7 +669,6 @@ export class LlmEndpointManagerSettingTab extends PluginSettingTab {
     if (r.backend === "unknown") { new Notice(t("backend.unknown")); return; }
     new Notice(t("backend.detected", BACKENDS[r.backend].label));
     await this.saveBackend(cfg.id, r.backend);
-    this.refreshUi();
   }
 
   /** Schlüsselbund-Status als sichtbarer Text — bewusst als render-Hatch mit eigenem DOM-Knoten

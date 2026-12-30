@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.172.0, src/pure/model-profile-list.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.173.0, src/pure/model-profile-list.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /**
  * The stored list of model profiles (code-kit `model-profiles`), read from data.json or from a device store.
  */

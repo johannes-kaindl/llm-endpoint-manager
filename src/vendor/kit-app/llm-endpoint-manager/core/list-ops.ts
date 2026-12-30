@@ -1,4 +1,5 @@
-// vendored from obsidian-kit@0.172.0, src/apps/llm-endpoint-manager/core/list-ops.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.173.0, src/apps/llm-endpoint-manager/core/list-ops.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+import { PRESETS } from "./provider";
 import { endpointOrigin } from "../../../kit/endpoint-origin";
 import { needsInsecureHttpOptIn } from "../../../kit/endpoint_config";
 import { HIDDEN_ADDRESS } from "../../../kit/redact";
@@ -32,6 +33,24 @@ export function dropStaleInsecureOptIn(before: readonly ManagedEndpoint[], after
     const o = endpointOrigin(e.url);
     if (prev && o !== null && o === endpointOrigin(prev.url)) return e;
     const { allowInsecureHttp: _drop, ...rest } = e;
+    void _drop;
+    return rest;
+  });
+}
+
+/** Trägt die Zeile das Backend, das die Vorlage ihrer Adresse setzt? Dann gehört es zu dieser Vorlage, nicht zu einer Wahl des Nutzers. */
+export function hasPresetBackend(e: ManagedEndpoint): boolean {
+  const origin = endpointOrigin(e.url);
+  return e.backend !== undefined && e.backend !== "anthropic" && PRESETS.some((p) => p.backend === e.backend && endpointOrigin(p.url) === origin);
+}
+
+/** Das Backend, das eine Vorlage gesetzt hat, gilt für ihren Server: zeigt die Zeile auf einen anderen, fällt es weg. Ein Backend an einer eigenen Adresse bleibt. */
+export function dropStalePresetBackend(before: readonly ManagedEndpoint[], after: readonly ManagedEndpoint[]): ManagedEndpoint[] {
+  const was = new Map(before.filter((e) => e.id).map((e) => [e.id, e]));
+  return after.map((e) => {
+    const prev = was.get(e.id);
+    if (!prev || e.backend !== prev.backend || !hasPresetBackend(prev) || endpointOrigin(prev.url) === endpointOrigin(e.url)) return e;
+    const { backend: _drop, ...rest } = e;
     void _drop;
     return rest;
   });

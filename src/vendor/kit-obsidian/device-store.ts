@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.172.0, src/obsidian/device-store.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.173.0, src/obsidian/device-store.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Gerätelokaler Zustand eines Plugins über `app.loadLocalStorage`/`saveLocalStorage`: je Gerät und Vault, nie synchronisiert (anders als `data.json`), seit Obsidian 1.8.7 (Kit-Untergrenze).
  *  Der Divergenz-Lauf vom 2026-11-25 (Weg B) fand denselben Zugriff in fünf Plugins, jedes mit eigener Antwort darauf, ob ein Wurf gefangen wird, wie ein Schlüssel heißt und was mit
  *  einem kaputten Wert geschieht. Bestes Exemplar filename-sanitizer `src/obsidian/device.ts:13` (Lesen und Schreiben fangen Würfe, `false` als Text); Anschluss an

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.172.0, src/obsidian/number-setting.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.173.0, src/obsidian/number-setting.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // obsidian-kit/src/obsidian/number-setting.ts
 //
 // Das Zahlenfeld für Einstellungen mit mehr als etwa 20 Stufen (UI-STANDARD §8, Entscheidung Johannes 2026-12-13; Welle 47): statt eines Schiebers, auf dem man einen genauen Wert nicht trifft.

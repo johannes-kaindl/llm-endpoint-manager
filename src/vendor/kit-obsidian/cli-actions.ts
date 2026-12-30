@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.172.0, src/obsidian/cli-actions.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.173.0, src/obsidian/cli-actions.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** cli-actions — binds a plugin's actions to the Obsidian CLI (`Plugin.registerCliHandler`, Obsidian 1.12.2) under the contract of code-kit
  *  `pure/cli-contract`. A plugin describes its actions and hands them over once in `onload`; this module registers `<plugin-id>:status` and one
  *  command per action, checks what the CLI handed to the handler, resolves `path=`, `file=` and `folder=`, catches whatever the action throws
@@ -77,6 +77,7 @@
  *  is proven only by a run that compares the vault before and after each call (the plan next to the guest plugin shows the form). */
 
 import { TFile, TFolder, normalizePath, type App, type Plugin } from "obsidian";
+import { settingsGate, type SettingsGate } from "./external-settings";
 import {
   CLI_PARAM, CliActionError, checkCliParams, cliAnswer, cliAnswerOptionsFor, cliCommandName, cliErrorAnswer, cliErrorEnvelope, cliErrorOf, cliFailureExtra, cliGuard,
   cliGuardError, cliOkEnvelope, cliParamsFor, cliStatusOutcome, cliStatusSpec, validateCliActions, validateCliStatus,
@@ -326,6 +327,20 @@ async function guarded(command: string, action: CliWriteAction, call: CliCall, n
   throw new CliActionError(error.code, error.message, error.hint, extra);
 }
 
+/** `saveData` does not throw when the write fails: a run that saved the settings is held against `data.json`, so it never answers a success for a setting that is gone at the next start. */
+async function heldAgainstFile(gate: SettingsGate | undefined, since: number, command: string, outcome: CliOutcome): Promise<void> {
+  if (gate === undefined) return;
+  const held = await gate.kept(since);
+  if (held === "kept") return;
+  // What the run already changed stays in the answer, so nobody runs a creating command twice.
+  throw new CliActionError(
+    "failed",
+    held === "lost" ? `"${command}" ran, but data.json does not hold the new settings` : `"${command}" ran, but data.json cannot be read, so the new settings are not confirmed`,
+    "Check free space and write protection of the plugin folder. The answer names what the run already changed.",
+    { effect: outcome.effect, paths: outcome.paths },
+  );
+}
+
 /** `folder=/` is the whole vault: an action that does not offer `all` does not take it through the folder either. */
 function refuseWholeVault(action: CliActionSpec, target: CliTarget | null): void {
   if (target?.kind === "folder" && target.folder.isRoot() && !(action.scope ?? []).includes("all")) {
@@ -482,8 +497,11 @@ export function registerCliActions(plugin: Plugin, actions: readonly CliAction[]
         };
         if (check.dryRun) return named(await action.preview(call));
         if (cliGuard(action, check.confirmed) === null) {
+          const gate = settingsGate(plugin);
+          const saved = gate?.calls() ?? 0;
           const outcome = await action.run(call);
           await heldAgainstVault(plugin.app, command, outcome);
+          await heldAgainstFile(gate, saved, command, outcome);
           return named(outcome);
         }
         previewOnly();

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.172.0, src/obsidian/setting-status.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.173.0, src/obsidian/setting-status.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { Setting } from "obsidian";
 import { buildStatus, paintStatus, type StatusPhase } from "./status-indicator";
 

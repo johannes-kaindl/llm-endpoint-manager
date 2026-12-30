@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.172.0, src/obsidian/settings-file-notices.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.173.0, src/obsidian/settings-file-notices.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Was der Nutzer erfährt, wenn `data.json` nicht lesbar ist oder sich nicht schreiben lässt (Welle 50). Gerufen nur von `external-settings`; ein Plugin zeigt diese Hinweise nie selbst.
  *
  *  Die Texte stehen hier in beiden Sprachen und folgen der Sprache von Obsidian: `watchExternalSettings` läuft vor dem Laden der Einstellungen, eine eigene Sprachwahl des Plugins gibt es da noch nicht.

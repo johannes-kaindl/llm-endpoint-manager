@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.172.0, src/apps/llm-endpoint-manager/strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.173.0, src/apps/llm-endpoint-manager/strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Texte des LLM Endpoint Managers (UI-STANDARD §10): EN kanonisch, DE vollständig. Schlüsselmengen prüft `tests/apps/llm-endpoint-manager/strings.test.ts`; registriert werden sie in `mountLlmEndpointManager`. */
 export const LLM_ENDPOINT_MANAGER_STRINGS_EN: Record<string, string> = {
   "plugin.name": "LLM Endpoint Manager",
@@ -106,6 +106,10 @@ export const LLM_ENDPOINT_MANAGER_STRINGS_EN: Record<string, string> = {
   "profiles.titleMany": "{0} · {1} models",
   "profiles.name": "Name",
   "profiles.emptyHint": "An empty field uses the default of the model family or of the task.",
+  "profiles.unsent": "Not sent at {0}: {1}. “Backend” of that endpoint decides this.",
+  "models.profileUnsent": "Not sent at this endpoint: {0}. “Backend” of the endpoint decides this.",
+  "profiles.unsentAuto": "Not every plugin sends {1} at {0}. Set “Backend” of that endpoint to decide it.",
+  "models.profileUnsentAuto": "Not every plugin sends {0} at this endpoint. Set “Backend” of the endpoint to decide it.",
   "profiles.temperature": "Temperature",
   "profiles.top_p": "Top P",
   "profiles.top_k": "Top K",
@@ -261,6 +265,10 @@ export const LLM_ENDPOINT_MANAGER_STRINGS_DE: Record<string, string> = {
   "profiles.titleMany": "{0} · {1} Modelle",
   "profiles.name": "Name",
   "profiles.emptyHint": "Ein leeres Feld nimmt die Vorgabe der Modellfamilie oder der Aufgabe.",
+  "profiles.unsent": "Bei {0} nicht gesendet: {1}. Das entscheidet „Backend“ dieses Endpunkts.",
+  "models.profileUnsent": "Bei diesem Endpunkt nicht gesendet: {0}. Das entscheidet „Backend“ des Endpunkts.",
+  "profiles.unsentAuto": "Nicht jedes Plugin sendet bei {0}: {1}. „Backend“ dieses Endpunkts legt es fest.",
+  "models.profileUnsentAuto": "Bei diesem Endpunkt sendet nicht jedes Plugin: {0}. „Backend“ des Endpunkts legt es fest.",
   "profiles.temperature": "Temperatur",
   "profiles.top_p": "Top P",
   "profiles.top_k": "Top K",
