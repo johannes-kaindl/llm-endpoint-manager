@@ -4,6 +4,11 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Fixed
+
+- **Profile values reach LM Studio.** The presets “LM Studio” and “Ollama” set the field “Backend” of a new endpoint, so plugins send values such as top k and min p there. When such an entry moves to another server or protocol, the field is cleared again. Endpoints you already have are not changed.
+- The model row and the profile card say which profile values an endpoint does not send; the field “Backend” of the endpoint decides that.
+
 ## [0.19.0] — 2026-12-30
 
 ### Added

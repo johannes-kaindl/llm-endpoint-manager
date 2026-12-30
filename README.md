@@ -80,7 +80,7 @@ The plugin adds nothing to the command palette and has no ribbon icon; everythin
 | Family (per model) | Which model family a model belongs to. | suggested from the name |
 | Images (per model) | Whether the model reads images: **automatic**, **yes** or **no**. Plugins and the command line get your choice instead of the value derived from the name. | automatic |
 | Another spelling of (per model) | Model id that plugins send instead of this one. | empty |
-| Backend (per endpoint) | Server software; **Detect** fills it in. | not set |
+| Backend (per endpoint) | Server software; decides which request values (such as top k) are sent. The presets LM Studio, Ollama and Anthropic set it, **Detect** fills it in. | set by the preset, else not set |
 | Profile (per model) | Model profile whose values plugins take for this model name, on every endpoint. | none |
 
 ## Command line

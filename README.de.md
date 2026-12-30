@@ -80,7 +80,7 @@ Das Plugin ergänzt nichts in der Befehlspalette und hat kein Ribbon-Icon; alles
 | Familie (je Modell) | Zu welcher Modellfamilie ein Modell gehört. | aus dem Namen vorgeschlagen |
 | Bilder (je Modell) | Ob das Modell Bilder liest: **automatisch**, **ja** oder **nein**. Plugins und Kommandozeile bekommen deine Wahl statt des aus dem Namen abgeleiteten Werts. | automatisch |
 | Andere Schreibweise von (je Modell) | Modell-ID, die Plugins stattdessen senden. | leer |
-| Backend (je Endpunkt) | Server-Software; **Erkennen** füllt es aus. | nicht gesetzt |
+| Backend (je Endpunkt) | Server-Software; entscheidet, welche Anfragewerte (etwa Top K) gesendet werden. Die Vorlagen LM Studio, Ollama und Anthropic setzen es, **Erkennen** füllt es aus. | von der Vorlage, sonst nicht gesetzt |
 | Profil (je Modell) | Modellprofil, dessen Werte Plugins für diesen Modellnamen nehmen, auf allen Endpunkten. | keines |
 
 ## Kommandozeile

@@ -42,6 +42,7 @@ const PUNKTE = [
   "C2 Keine liegen gebliebenen Test-Endpunkte aus einem abgebrochenen Vorlauf",
   "A1 Settings-Tab offen, Adder-Zeile leer",
   "A2 Preset LM Studio → Zeile localhost:1234, openai, chat/vision, KEIN embedding",
+  "L1 Vorlage LM Studio: die neue Zeile trägt Backend lmstudio, die Plugin-API gibt es mit aus (damit geht Top K hinaus)",
   "A3 Token setzen → secretStorage=sk-test, data.json ohne sk-test, Zeile „Token gespeichert“",
   "A4 Token entfernen → Secret null, Zeile zeigt Passwortfeld",
   "A5 Endpunkt entfernen → Secret null, Liste leer",
@@ -73,6 +74,7 @@ const PUNKTE = [
   "N2 Bild-Server (comfy) mit Fähigkeit chat zeigt die Warnung",
   "P1 Modellprofil im Tab anlegen, Temperatur und Denkstufe setzen, in der Modellzeile zuweisen: data.json und api.profileFor tragen beides",
   "P2 Name ändern und in das Feld Temperatur wechseln: das Neuzeichnen lässt den Fokus dort",
+  "L2 Zeile ohne Backend, Profil mit Top K zugewiesen: die Profilkarte nennt Endpunkt, Wert und das Feld Backend",
   "P3 data.json ohne `profiles` von außen (ältere Fassung auf einem zweiten Gerät): die Profile bleiben und stehen wieder in der Datei",
   "Z1 Adresse eines Endpunkts mit Token auf einen anderen Server ändern: die Zeile nennt es, die API gibt kein Token heraus, „Use it here too“ gibt es frei",
   "X1 data.json von außen vor dem ersten eigenen Speichern: eine ältere Datei bleibt ohne Wirkung",
@@ -328,6 +330,13 @@ async function main(): Promise<void> {
       presetOk && nachPreset !== null && ep0?.url === "http://localhost:1234" && ep0.provider === "openai" && capsOk,
       `Klick=${presetOk}, Zeile=${JSON.stringify(ep0)}`,
     );
+    const l1 = await cdp.evaluate<{ zeile: string | null; api: string | null }>(`
+      const pl = app.plugins.plugins[${q(PLUGIN_ID)}];
+      const e = pl.controller.settings.endpoints[0];
+      const a = (await pl.api.list({ capability: "chat" })).find((x) => x.id === e?.id);
+      return { zeile: e?.backend ?? null, api: a?.backend ?? null };
+    `);
+    record(PUNKTE.find((x) => x.startsWith("L1"))!, l1.zeile === "lmstudio" && l1.api === "lmstudio", JSON.stringify(l1));
     if (!ep0) throw new Error("A2 fehlgeschlagen — ohne Endpunkt sind A3-A5 gegenstandslos.");
     const epId = ep0.id;
     activeSecretId = `${PLUGIN_ID}-${epId}`; // ab hier kann A3 jederzeit den Schluesselbund schreiben
@@ -1201,6 +1210,17 @@ async function main(): Promise<void> {
     `);
     record(PUNKTE.find((x) => x.startsWith("P2"))!, pFokus.aktiv === "Temperature" && pFokus.name === "Smoke zwei", JSON.stringify(pFokus));
     await pBild("p2-fokus.png");
+
+    const lTopK = await pSet("Top K", "20");
+    settings = await reopenSettings(cdp, port, settings);
+    const l2 = await settings.cdp.evaluate<{ text: string | null }>(`
+      const root = ${settings.el("root")};
+      const n = Array.from(root.querySelectorAll(".lem-row-note")).find((x) => x.textContent.includes("Top K"));
+      n?.scrollIntoView({ block: "center" });
+      return { text: n?.textContent ?? null };
+    `);
+    await pBild("l2-hinweis.png");
+    record(PUNKTE.find((x) => x.startsWith("L2"))!, lTopK && (l2.text ?? "").includes("gui-smoke P") && (l2.text ?? "").includes("Backend"), JSON.stringify({ lTopK, l2 }));
 
     const pOhne = JSON.parse(readFileSync(pDatei, "utf-8")) as Record<string, unknown>;
     delete pOhne.profiles;
