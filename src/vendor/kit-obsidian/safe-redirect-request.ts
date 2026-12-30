@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.0, src/obsidian/safe-redirect-request.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.172.0, src/obsidian/safe-redirect-request.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /**
  * `createSafeRedirectRequest` (Welle 48, Task „Token-Kopf bei Weiterleitung auf fremden Ursprung in requestWithTimeout abfangen“): ein Ersatz für
  * `requestUrl`, der eine Weiterleitung auf einen anderen Ursprung nicht mit den Zugangs-Kopfzeilen mitgeht. Er hängt am Port `request` von
@@ -17,7 +17,7 @@
  *   Alles andere geht unverändert an `requestUrl` (Proxy, Zertifikate des Wirts, Verhalten wie bisher).
  * - **Weiterleitung 301/302/303/307/308 mit `Location`:** bei gleichem Ursprung (Schema, Host, Port) bleiben die Kopfzeilen; bei einem anderen bleibt nur eine Positivliste (`CROSS_ORIGIN_HEADERS`: Accept, Accept-Language,
  *   User-Agent, Range, If-None-Match, If-Modified-Since, Cache-Control, Content-Type) — jeder andere Name fällt, auch ein unbekannter Geheimnis-Name —, Benutzer und Passwort der Adresse fallen, und die Anfrage geht weiter (`crossOrigin: "strip"`, Vorgabe; der Objektspeicher
- *   hinter GitHub lehnt eine doppelte Anmeldung mit 400 ab) oder endet als Fehler (`"refuse"`); mit `"fetch"` (Anfragen mit API-Schlüssel, `keyedRequest`) geht sie über `fetch` ohne Weiterleitungen.
+ *   hinter GitHub lehnt eine doppelte Anmeldung mit 400 ab) oder endet als Fehler (`"refuse"`). Behielte die Anfrage ihren Körper (Hochladen, Termin, Kontakt), endet sie bei einem anderen Ursprung immer als Fehler.
  * - **Abstieg von `https` auf `http` ist immer ein Fehler**, auch beim gleichen Host: der Aufrufer prüft sein Schema (`withBasicAuth`, `mayCarryCredentials`) nur für die erste Adresse.
  * - Bei 301/302 mit POST und bei 303 wird GET ohne Körper daraus, bei 307/308 bleiben Methode und Körper. Höchstens `maxRedirects` (Vorgabe 5) Sprünge.
  * - **Ohne Node** (mobil, `desktopRequire` liefert `null`) geht die Anfrage an `requestUrl` (`withoutNode: "plain"`, Vorgabe: die Lücke bleibt dort offen) oder endet als Fehler (`"refuse"`); mit `"fetch"` (Anfragen mit API-Schlüssel, `keyedRequest`) geht sie über `fetch` ohne Weiterleitungen.
@@ -32,6 +32,7 @@
  * gelingt. Das Verhalten in Obsidian 1.15.1 gegen echten Objektspeicher ist nicht gemessen. Mobil (Capacitor) ist die Lücke nur mit `withoutNode: "fetch"` zu. Gesetzt wird `User-Agent: obsidian`, wenn der Aufrufer keinen
  * mitgibt (GitHub lehnt Anfragen ohne ab).
  */
+import { redactKeys, redactUrlCredentials } from "../kit/redact";
 import { requestUrl, type RequestUrlParam, type RequestUrlResponse } from "obsidian";
 import { errorMessage } from "../kit/error-message";
 import { isSecretName } from "../kit/redact";
@@ -74,11 +75,10 @@ export class TransportError extends Error {
 
 /** Die Adresse zerlegt. Ohne sie: ein `new URL` nennt eine unlesbare Adresse im Fehler (WebKit im Text, Node als `input`), samt Benutzer und Passwort darin. */
 function parsedAddress(url: string): URL {
-  try {
-    return new URL(url);
-  } catch {
-    throw new TransportError("bad-address", "Invalid URL: the address of the server cannot be read. Check it in the settings; nothing was sent.");
-  }
+  // Nur http und https: ohne Schema liest `new URL` in `token:x@host` den Token als Schema, und spätere Meldungen nennen ihn.
+  const parsed = URL.canParse(url) ? new URL(url) : null;
+  if (parsed?.protocol === "http:" || parsed?.protocol === "https:") return parsed;
+  throw new TransportError("bad-address", "Invalid URL: the address of the server cannot be read. Check it in the settings; nothing was sent.");
 }
 
 const REFUSED = {
@@ -253,11 +253,12 @@ export function nextHop(
   if (target.protocol !== "https:" && target.protocol !== "http:") return { refused: "bad-location" };
   if (source.protocol === "https:" && target.protocol === "http:") return { refused: "downgrade" };
   const same = originOf(source) === originOf(target);
-  if (!same && crossOrigin === "refuse") return { refused: "cross-origin" };
+  const toGet = status === 303 || ((status === 301 || status === 302) && from.method.toUpperCase() === "POST");
+  // Was geschrieben wird, ist für den Server bestimmt, an den es geht: Eine Anfrage, die ihren Körper behielte, folgt keinem anderen Ursprung, auch bei `"strip"`.
+  if (!same && (crossOrigin === "refuse" || (!toGet && from.body !== undefined))) return { refused: "cross-origin" };
   const headers: Record<string, string> = {};
   for (const [k, v] of Object.entries(from.headers)) if (same || CROSS_ORIGIN_HEADERS.has(k.toLowerCase())) headers[k] = v;
   if (!same) { target.username = ""; target.password = ""; }
-  const toGet = status === 303 || ((status === 301 || status === 302) && from.method.toUpperCase() === "POST");
   const next: RawRequest = { url: target.toString(), method: toGet ? "GET" : from.method, headers };
   if (toGet) {
     for (const k of Object.keys(headers)) if (/^content-(type|length)$/i.test(k)) delete headers[k];
@@ -282,7 +283,10 @@ export async function fetchWithoutRedirect(params: RequestUrlParam, signal?: Abo
   } catch (e) {
     if (signal?.aborted) throw abortError();
     const origin = target.origin;
-    throw new TransportError("cors", `no answer from ${origin} (${errorMessage(e)}). On this device a request with an API key only works if the server allows requests from the app (CORS): turn CORS on at the server, or check that it is reachable.`, [origin]);
+    // Der Satz des Systems kann die Adresse samt Passwort oder den Wert einer Kopfzeile zitieren.
+    const secrets = Object.entries(headers).filter(([name, value]) => hasCredentials({ url: target.href, headers: { [name]: value } })).map(([, value]) => value);
+    const reason = redactKeys(redactUrlCredentials(errorMessage(e), { mode: "strip" }), secrets);
+    throw new TransportError("cors", `no answer from ${origin} (${reason}). On this device a request with an API key only works if the server allows requests from the app (CORS): turn CORS on at the server, or check that it is reachable.`, [origin]);
   }
   if (res.type === "opaqueredirect" || REDIRECTS.has(res.status)) {
     throw new TransportError("redirect-cross-origin", `the server at ${new URL(params.url).origin} answered with a redirect; this device cannot check where it leads, so nothing further was sent. Enter the final address.`);

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.0, src/apps/llm-endpoint-manager/obsidian/cli.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.172.0, src/apps/llm-endpoint-manager/obsidian/cli.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Die Befehle des Plugins am Obsidian-CLI (Vertrag: code-kit `cli-contract`, Anmeldung: obsidian-kit `cli-actions`). Jede Aktion übersetzt nur: Liste und
  *  Modelle kommen aus der Plugin-API v1, die Prüfung aus demselben Client wie die Zeile im Einstellungs-Tab, Kontextlänge und Modelltyp aus denselben
  *  Lesefunktionen wie deren Hinweise, die Reihenfolge aus derselben Funktion wie
@@ -79,8 +79,8 @@ function endpointOf(host: EndpointManagerController, id: string): ManagedEndpoin
 }
 
 const positionOf = (host: EndpointManagerController, id: string): number => host.settings.endpoints.findIndex((e) => e.id === id) + 1;
-const secretMissing = (host: EndpointManagerController, e: ManagedEndpoint): boolean => e.secretId !== undefined && !host.secrets.has(e.secretId);
-const hasSecret = (host: EndpointManagerController, e: ManagedEndpoint): boolean => e.secretId !== undefined && host.secrets.has(e.secretId);
+const secretMissing = (host: EndpointManagerController, e: ManagedEndpoint): boolean => e.secretId !== undefined && host.token(e.secretId, e.url) === null;
+const hasSecret = (host: EndpointManagerController, e: ManagedEndpoint): boolean => e.secretId !== undefined && host.token(e.secretId, e.url) !== null;
 const nameOf = (e: ManagedEndpoint): string => `${publicLabel(e.label)} [${e.id}]`;
 
 function list(host: EndpointManagerController, call: CliCall): CliOutcome {
@@ -128,7 +128,7 @@ const inTime = <T>(work: Promise<T>): Promise<T> => cliWithDeadline(() => work, 
 function modelError(error: ApiError["error"]): CliActionError {
   if (error === "not-found") return notFound();
   if (error === "disabled") return new CliActionError("refused", "the endpoint is switched off", "Switch it on in the settings of the plugin.");
-  if (error === "secret-missing") return new CliActionError("refused", "the endpoint expects a token that is not in the keychain of this device", "Enter the token in the settings of the plugin.");
+  if (error === "secret-missing") return new CliActionError("refused", "the endpoint expects a token that is not in the keychain of this device, or was entered there for another server", "Enter the token in the settings of the plugin, or allow it there for this address.");
   return new CliActionError("failed", `the model list could not be read (${error})`);
 }
 
@@ -178,7 +178,7 @@ async function check(host: EndpointManagerController, call: CliCall): Promise<Cl
     const key = normalizeEndpoint(e.url);
     if (e.enabled && !reach.has(key)) reach.set(key, status.reachable);
   }
-  const active = id === undefined ? firstActive(rows, "chat", (u) => reach.get(u), (sid) => host.secrets.get(sid)) : null;
+  const active = id === undefined ? firstActive(rows, "chat", (u) => reach.get(u), host.token) : null;
   const answered = items.filter((i) => i.reachable).length;
   const pick = active ? ` resolve("chat") would pick ${nameOf(active)}.` : ' resolve("chat") would find no endpoint.';
   const only = id === undefined ? undefined : rows[0];
@@ -239,7 +239,7 @@ async function moveToFront(host: EndpointManagerController, call: CliCall, write
   const data = { id, label: publicLabel(e.label), from_position: plan.index + 1, to_position: 1, order: plan.next.map((x) => x.id) };
   if (plan.index === 0) return { summary: `${nameOf(e)} is already first.`, effect: "unchanged", data };
   const details = plan.next.map((x, i) => `${i + 1}. ${nameOf(x)}`);
-  const token = (sid: string): string | null => host.secrets.get(sid);
+  const { token } = host;
   for (const b of newlyBlockedAutomatic(blockedAutomatic(host.settings.endpoints, token), blockedAutomatic(plan.next, token))) {
     details.push(`Note: ${publicLabel(b.label)} is set to never stand in; at the front it is used automatically for ${b.capability}.`);
   }

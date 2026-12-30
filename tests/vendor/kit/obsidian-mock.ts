@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.0, src/testing/obsidian-mock.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.172.0, src/testing/obsidian-mock.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Self-contained Obsidian test double for obsidian-kit.
 // - Zero external imports (NOT from "obsidian", NOT from "vitest").
 // - Consumed via vitest `resolve.alias` as a drop-in for `import ... from "obsidian"`,
@@ -1062,6 +1062,11 @@ export class SecretComponent {
   choose(id: string | null): void { this.setValue(id); this.changeCallback?.(id); }
 }
 
+/** Der Dateiteil eines Links, ohne Überschrift oder Block (`Notiz#Kapitel` → `Notiz`). */
+export function getLinkpath(linktext: string): string {
+  return (linktext.split("#")[0] ?? "").replace(/\u00a0/g, " ").trim();
+}
+
 /** Desktop-Adapter des Vaults (health-vitals, vault-rag, Welle 19): Plugins prüfen `adapter instanceof FileSystemAdapter`, bevor sie
  *  `getBasePath()` lesen. `makeFakeApp().vault.adapter` ist KEINE Instanz davon (bestehende Tests hängen daran); wer den Desktop-Pfad
  *  testet, setzt `app.vault.adapter = new FileSystemAdapter("/vault")`. */
@@ -1229,6 +1234,9 @@ export function makeFakeApp(): any {
       getFileCache: fn().mockReturnValue(null),
       getFirstLinkpathDest: fn().mockReturnValue(null),
       on: fn(),
+      // In Obsidian immer da, in einem leeren Vault leer.
+      resolvedLinks: {},
+      unresolvedLinks: {},
     },
     fileManager: {
       processFrontMatter: fn().mockResolvedValue(undefined),
@@ -1356,11 +1364,28 @@ export function moment(input?: Date | number | string, format?: string, strict?:
 }
 moment.locale = (_name?: string): string => "en";
 
-/** `render` schreibt den Markdown als Text ins Element (kein Parser im Mock); Tests ersetzen `render`. */
+type MockPostProcessor = ((el: any, ctx: any) => unknown) & { sortOrder?: number };
+const postProcessors: MockPostProcessor[] = [];
+/** Nachbearbeiter gelten wie in Obsidian für die ganze App und laufen nach `sortOrder`; `MarkdownRenderer.render` ruft sie noch im Aufruf (gelesen an 1.16.2). */
+export const MarkdownPreviewRenderer = {
+  postProcessors,
+  registerPostProcessor(fn: MockPostProcessor, sortOrder?: number): void {
+    fn.sortOrder = sortOrder;
+    postProcessors.push(fn);
+    postProcessors.sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0));
+  },
+  unregisterPostProcessor(fn: MockPostProcessor): void {
+    const at = postProcessors.indexOf(fn);
+    if (at >= 0) postProcessors.splice(at, 1);
+  },
+};
+
+/** `render` schreibt den Markdown als Text ins Element (kein Parser im Mock) und ruft die Nachbearbeiter; Tests ersetzen `render`. */
 export const MarkdownRenderer = {
-  render: ((_app: unknown, markdown: string, el: any, _sourcePath: string, _component: unknown): Promise<void> => {
+  render: ((_app: unknown, markdown: string, el: any, sourcePath: string, _component: unknown): Promise<void> => {
     el.textContent = markdown;
-    return Promise.resolve();
+    const ctx = { sourcePath, frontmatter: undefined, containerEl: el, promises: [], addChild: () => undefined, getSectionInfo: () => null };
+    return Promise.all(postProcessors.map((fn) => fn(el, ctx))).then(() => undefined);
   }) as (app: unknown, markdown: string, el: any, sourcePath: string, component: unknown) => Promise<void>,
 };
 
@@ -1388,6 +1413,7 @@ export const defaultStubs = {
   // Lebensdauer-Anker und Markdown-Renderer (seit 0.61.1 hier, vorher nur benannte Exporte)
   Component,
   MarkdownRenderer,
+  MarkdownPreviewRenderer,
   // base (>=4/5)
   Notice,
   Plugin,

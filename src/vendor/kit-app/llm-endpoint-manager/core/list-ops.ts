@@ -1,4 +1,5 @@
-// vendored from obsidian-kit@0.171.0, src/apps/llm-endpoint-manager/core/list-ops.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.172.0, src/apps/llm-endpoint-manager/core/list-ops.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+import { endpointOrigin } from "../../../kit/endpoint-origin";
 import { needsInsecureHttpOptIn } from "../../../kit/endpoint_config";
 import { HIDDEN_ADDRESS } from "../../../kit/redact";
 import { urlCarriesCredentials } from "../../../kit/endpoint_diagnostics";
@@ -20,11 +21,6 @@ export function byTransport(eps: ManagedEndpoint[], transports?: EndpointTranspo
   return eps.filter((e) => wanted.includes(e.transport ?? "http"));
 }
 
-/** Schema, Host und Port einer Adresse; `null`, wo sie nicht lesbar ist (dann gilt sie als anderer Ort). */
-function originOf(url: string): string | null {
-  try { return new URL(url.includes("://") ? url : `http://${url}`).origin; } catch { return null; }
-}
-
 /** Die Freigabe „Unverschlüsselt im Heimnetz erlauben“ gilt für den Ort, den der Nutzer freigegeben hat, nicht für den Eintrag: wechselt
  *  die Adresse eines Eintrags (gleiche `id`) auf einen anderen Ort, fällt sie weg, und der Nutzer stimmt für den neuen neu zu. Reine Funktion,
  *  ändert die Eingabe nicht. */
@@ -33,8 +29,8 @@ export function dropStaleInsecureOptIn(before: readonly ManagedEndpoint[], after
   return after.map((e) => {
     if (e.allowInsecureHttp !== true) return e;
     const prev = was.get(e.id);
-    const o = originOf(e.url);
-    if (prev && o !== null && o === originOf(prev.url)) return e;
+    const o = endpointOrigin(e.url);
+    if (prev && o !== null && o === endpointOrigin(prev.url)) return e;
     const { allowInsecureHttp: _drop, ...rest } = e;
     void _drop;
     return rest;
@@ -59,7 +55,7 @@ export interface ImportOutcome {
   endpoints: ManagedEndpoint[];
   result: ImportResult;
   /** Vom Aufrufer in den Schlüsselbund zu schreiben — pure Funktionen schreiben nichts. */
-  secrets: Array<{ secretId: string; value: string }>;
+  secrets: Array<{ secretId: string; value: string; url: string }>;
 }
 
 /** Konsumenten-Liste → Manager-Liste. Gleiche normalisierte URL wird zusammengeführt
@@ -70,7 +66,8 @@ export function importEndpoints(
   incoming: EndpointConfig[],
   cap: Capability,
   mint: () => string,
-  hasSecret: (secretId: string) => boolean,
+  /** Liegt unter der Kennung ein Token, das an diese Adresse darf? */
+  hasSecret: (secretId: string, url: string) => boolean,
 ): ImportOutcome {
   const endpoints = existing.map((e) => ({ ...e, capabilities: [...e.capabilities] }));
   const result: ImportResult = { added: [], merged: [], skipped: [] };
@@ -94,8 +91,8 @@ export function importEndpoints(
       const sid = found.secretId ?? secretIdOf(found.id);
       // Liegt unter der Standard-ID schon ein Token, ohne dass der Eintrag darauf zeigt, wird es wieder verknüpft
       // (sonst bliebe es verwaist und der Eintrag ohne Token); ein mitgebrachtes Token überschreibt nie.
-      if (hasSecret(sid)) found.secretId = sid;
-      else if (token) { secrets.push({ secretId: sid, value: token }); found.secretId = sid; }
+      if (hasSecret(sid, found.url)) found.secretId = sid;
+      else if (token) { secrets.push({ secretId: sid, value: token, url: found.url }); found.secretId = sid; }
       result.merged.push(found.label);
       continue;
     }
@@ -110,7 +107,7 @@ export function importEndpoints(
     // eines gesperrten Dienstes (Schema, Pfad, Groß-/Kleinschreibung, Standard-Port) erbt die Sperre.
     const host = hostOf(key);
     if (host === "api.anthropic.com" || endpoints.some((e) => e.neverFallback === true && hostOf(e.url) === host)) entry.neverFallback = true;
-    if (token) { const sid = secretIdOf(id); secrets.push({ secretId: sid, value: token }); entry.secretId = sid; }
+    if (token) { const sid = secretIdOf(id); secrets.push({ secretId: sid, value: token, url: key }); entry.secretId = sid; }
     endpoints.push(entry);
     result.added.push(entry.label);
   }

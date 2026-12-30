@@ -1,4 +1,5 @@
-// vendored from obsidian-kit@0.171.0, src/apps/llm-endpoint-manager/core/model.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.172.0, src/apps/llm-endpoint-manager/core/model.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+import { type AssignedModelProfile } from "../../../kit/model-profiles";
 import { nonEmptyTrimmed } from "../../../kit/read-value";
 import { arrayThen, validateSettings } from "../../../kit/settings_schema";
 import { isRecord } from "../../../kit/is-record";
@@ -6,6 +7,7 @@ import type { EndpointConfig } from "../../../kit/endpoint_config";
 import { secretIdFor } from "../../../kit/secrets";
 import type { Provider, Capability, ApiModelInfo, EndpointTransport, ShortcutTransportConfig } from "../../../kit/endpoint-source";
 import { BACKEND_IDS, FAMILY_IDS, MODEL_FAMILY_IDS, type BackendId, type FamilyId, type ModelFamilyId } from "../../../kit/sampling-profiles";
+import { readModelProfiles } from "../../../kit/model-profile-list";
 
 export type { Provider, Capability, EndpointTransport, ShortcutTransportConfig } from "../../../kit/endpoint-source";
 
@@ -64,10 +66,13 @@ export interface SettingsMigrations { embeddingOnChatModels?: boolean }
 export interface ManagerSettings {
   version: 1;
   endpoints: ManagedEndpoint[];
+  /** Modellprofile samt den Modellnamen, denen sie zugewiesen sind (ein Modell hat höchstens eines, über alle Endpunkte). Steht immer in data.json, auch leer: fehlt der Schlüssel, hat eine
+   *  ältere Fassung des Managers die Datei geschrieben (Sync, Downgrade) und der Controller stellt die Profile aus der Kopie dieses Geräts wieder her. */
+  profiles: AssignedModelProfile[];
   migrations?: SettingsMigrations;
 }
 
-export const DEFAULT_SETTINGS: ManagerSettings = { version: 1, endpoints: [] };
+export const DEFAULT_SETTINGS: ManagerSettings = { version: 1, endpoints: [], profiles: [] };
 export const SECRET_PREFIX = "llm-endpoint-manager";
 
 export function secretIdOf(id: string): string {
@@ -205,16 +210,19 @@ export function configuredModelNames(ep: Pick<ManagedEndpoint, "model" | "models
   return out;
 }
 
-/** data.json lesen: die oberste Ebene über code-kit `validateSettings` (geschlossene Welt: nur `endpoints` und `migrations`
+/** data.json lesen: die oberste Ebene über code-kit `validateSettings` (geschlossene Welt: nur `endpoints`, `profiles` und `migrations`
  *  kommen durch, `version` ist immer 1). Jeder Eintrag der Liste geht weiter durch `normalizeEndpointEntry`, nicht durch ein
  *  Feld-Schema: ein Eintrag kennt optionale Felder, deren Fehlen „nicht gesetzt“ heißt (ein Default wie `model: ""` änderte die
  *  gespeicherte Form), Felder, die voneinander abhängen (`anthropic` erzwingt `transport` und `backend`), und eine neue ID über `mint`. */
-export function loadSettings(raw: unknown, mint: () => string = newId): ManagerSettings {
-  const v = validateSettings<{ endpoints: ManagedEndpoint[]; migrations: SettingsMigrations }>({ endpoints: [], migrations: {} }, raw, {
+export function loadSettings(raw: unknown, mint: () => string = newId, onDropped?: (what: string) => void): ManagerSettings {
+  const v = validateSettings<{ endpoints: ManagedEndpoint[]; profiles: AssignedModelProfile[]; migrations: SettingsMigrations }>({ endpoints: [], profiles: [], migrations: {} }, raw, {
+    profiles: arrayThen((items) => readModelProfiles(items, onDropped)),
     endpoints: arrayThen((items) => items.map((e) => normalizeEndpointEntry(e, mint)).filter((e): e is ManagedEndpoint => e !== null)),
     migrations: (r) => (isRecord(r) && r.embeddingOnChatModels === true ? { embeddingOnChatModels: true } : {}),
   });
-  return v.migrations.embeddingOnChatModels ? { version: 1, endpoints: v.endpoints, migrations: v.migrations } : { version: 1, endpoints: v.endpoints };
+  const out: ManagerSettings = { version: 1, endpoints: v.endpoints, profiles: v.profiles };
+  if (v.migrations.embeddingOnChatModels) out.migrations = v.migrations;
+  return out;
 }
 
 /** Der EINZIGE Weg nach data.json: baut jeden Eintrag neu auf, ohne `apiKey`. */
@@ -226,6 +234,7 @@ export function toPersisted(s: ManagerSettings): ManagerSettings {
       void _drop;
       return { ...rest, capabilities: [...new Set(e.capabilities)] };
     }),
+    profiles: s.profiles.map((p) => ({ ...p, models: [...p.models] })),
     ...(s.migrations?.embeddingOnChatModels ? { migrations: { embeddingOnChatModels: true } } : {}),
   };
 }

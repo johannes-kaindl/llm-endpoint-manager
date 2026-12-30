@@ -65,6 +65,7 @@ Ein frisches Profil startet im Restricted Mode und fragt nach dem Vertrauen in d
 | P1 | Modellprofil im Tab anlegen (“New profile”), Temperatur und Denkstufe setzen, neben dem Modell unter “Models” zuweisen: `data.json` und `api.profileFor` tragen beides. |
 | P2 | Profilnamen ändern und direkt ins Feld Temperatur wechseln: Nach dem Neuzeichnen steht der Fokus noch dort, der neue Name im Feld. |
 | P3 | `data.json` von außen ohne `profiles` schreiben (ältere Fassung auf einem zweiten Gerät): Die Profile bleiben, stehen wieder in der Datei, eine Meldung sagt es. |
+| Z1 | Adresse eines Endpunkts mit Token auf einen anderen Server ändern: Die Zeile zeigt „Token belongs to another server“, `api.materialize` meldet `secret-missing`; „Use it here too“ gibt das Token frei. |
 
 Jeder Punkt zählt in der CORE-TEST-19-Bilanz (grün/rot/übersprungen). 0 übersprungene sind Pflicht für ein vollständiges Ergebnis.
 

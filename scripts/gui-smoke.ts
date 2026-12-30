@@ -74,6 +74,7 @@ const PUNKTE = [
   "P1 Modellprofil im Tab anlegen, Temperatur und Denkstufe setzen, in der Modellzeile zuweisen: data.json und api.profileFor tragen beides",
   "P2 Name ändern und in das Feld Temperatur wechseln: das Neuzeichnen lässt den Fokus dort",
   "P3 data.json ohne `profiles` von außen (ältere Fassung auf einem zweiten Gerät): die Profile bleiben und stehen wieder in der Datei",
+  "Z1 Adresse eines Endpunkts mit Token auf einen anderen Server ändern: die Zeile nennt es, die API gibt kein Token heraus, „Use it here too“ gibt es frei",
   "X1 data.json von außen vor dem ersten eigenen Speichern: eine ältere Datei bleibt ohne Wirkung",
   "X2 data.json von außen vor dem ersten eigenen Speichern: eine neuere Datei wird übernommen",
   "V1 Bild-Dropdown je Modellzeile: „ja“ wird als visionChoice gespeichert und steht nach dem Neuladen des Plugins noch da",
@@ -1207,6 +1208,30 @@ async function main(): Promise<void> {
     const pZurueck = await pollUntil<string>(cdp, `const t = await app.vault.adapter.read(${q(".obsidian/plugins/")} + ${q(PLUGIN_ID)} + "/data.json"); return JSON.parse(t).profiles?.length === 1 && app.plugins.plugins[${q(PLUGIN_ID)}].api.profileFor?.("smoke-profile-model") ? t : null;`, 20000, 500);
     record(PUNKTE.find((x) => x.startsWith("P3"))!, pZurueck !== null, pZurueck === null ? "Profile fehlen nach dem Schreiben von außen" : "wieder in data.json");
     await cdp.evaluate(`const p = app.plugins.plugins[${q(PLUGIN_ID)}].controller; for (const x of [...(p.settings.profiles ?? [])]) await p.deleteProfile(x.id); p.settings.endpoints = window.__pBestand; await p.saveSettings(); return true;`);
+
+    // --- Z1: ein Token gehört zu dem Server, für den es auf diesem Gerät eingegeben wurde ---------------------------------------
+    console.log("\nZ · Token je Server");
+    const zSid = await cdp.evaluate<string | null>(`
+      const p = app.plugins.plugins[${q(PLUGIN_ID)}].controller;
+      window.__zBestand = p.settings.endpoints;
+      p.settings.endpoints = [{ id: "z-ep", label: "gui-smoke Z", url: "http://127.0.0.1:9", provider: "openai", capabilities: ["chat"], enabled: true }];
+      await p.saveSettings();
+      await p.setSecret(p.settings.endpoints[0], "sk-smoke-z");
+      p.settings.endpoints[0].url = "http://127.0.0.1:10";
+      await p.saveSettings();
+      return p.settings.endpoints[0].secretId ?? null;
+    `);
+    activeSecretId = zSid;
+    settings = await reopenSettings(cdp, port, settings);
+    const zApi = (): Promise<{ fehler: string | null; token: boolean }> => cdp.evaluate(`const m = await app.plugins.plugins[${q(PLUGIN_ID)}].api.materialize("z-ep"); return { fehler: m?.error ?? null, token: JSON.stringify(m ?? null).includes("sk-smoke-z") };`);
+    const zVorher = await zApi();
+    const zZeile = await settings.cdp.evaluate<{ hinweis: boolean; geklickt: boolean }>(`const root = ${settings.el("root")}; const hinweis = root.textContent.includes("Token belongs to another server"); const b = Array.from(root.querySelectorAll("button")).find((x) => x.textContent === "Use it here too"); if (!b) return { hinweis, geklickt: false }; b.scrollIntoView({ block: "center" }); await new Promise((r) => setTimeout(r, 300)); return { hinweis, geklickt: true };`);
+    await pBild("z1-token.png");
+    await settings.cdp.evaluate(`const root = ${settings.el("root")}; Array.from(root.querySelectorAll("button")).find((x) => x.textContent === "Use it here too")?.click(); await new Promise((r) => setTimeout(r, 1500)); return true;`);
+    const zNachher = await zApi();
+    record(PUNKTE.find((x) => x.startsWith("Z1"))!, zZeile.hinweis && zZeile.geklickt && zVorher.fehler === "secret-missing" && !zVorher.token && zNachher.fehler === null && zNachher.token, JSON.stringify({ zZeile, zVorher, zNachher }));
+    await cdp.evaluate(`const p = app.plugins.plugins[${q(PLUGIN_ID)}].controller; p.settings.endpoints = window.__zBestand; await p.saveSettings(); ${zSid ? SECRET_WEG(q(zSid)) : ""} return true;`);
+    activeSecretId = null;
 
     // --- X1-X2: data.json von außen (Obsidian Sync vom anderen Gerät), frisch geladen und noch ohne eigenes Speichern ----------
     console.log("\nX · data.json von außen");

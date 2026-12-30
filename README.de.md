@@ -75,7 +75,7 @@ Das Plugin ergänzt nichts in der Befehlspalette und hat kein Ribbon-Icon; alles
 | Aktiv | Deaktivierte Endpunkte bekommt nie ein Plugin. | an |
 | Springt nie ein | Der Endpunkt wird nicht als Ersatz für einen darüber mit derselben Fähigkeit benutzt, egal ob der nicht antwortet, ausgeschaltet ist oder ohne Token dasteht. Er wird weiter benutzt, wenn er für eine Fähigkeit der erste in der Liste ist oder du ihn in einem Plugin wählst. | aus; an bei neuen Claude-Endpunkten (vorhandene bleiben, wie sie sind) |
 | Unverschlüsselt im Heimnetz erlauben | Erscheint, wenn die Zeile ein Token und eine `http`-Adresse zu einem anderen Gerät hat. Ohne den Schalter wird das Token dorthin nicht gesendet. Wer im Netz mitliest, kann ein so gesendetes Token lesen, deshalb nur für einen Server im eigenen Heimnetz einschalten. | aus |
-| API-Token | Im Obsidian-Schlüsselbund, nie in `data.json`. | keins |
+| API-Token | Im Obsidian-Schlüsselbund, nie in `data.json`. Es gehört zu dem Server, für den es auf diesem Gerät eingegeben wurde; nach einem Wechsel auf einen anderen Server bietet die Zeile „Hier auch verwenden“ an. | keins |
 | Standardmodell | Hinweis, den Plugins nutzen dürfen; jedes Plugin entscheidet selbst. | leer |
 | Familie (je Modell) | Zu welcher Modellfamilie ein Modell gehört. | aus dem Namen vorgeschlagen |
 | Bilder (je Modell) | Ob das Modell Bilder liest: **automatisch**, **ja** oder **nein**. Plugins und Kommandozeile bekommen deine Wahl statt des aus dem Namen abgeleiteten Werts. | automatisch |

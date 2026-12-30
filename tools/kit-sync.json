@@ -1,10 +1,10 @@
 {
   "sources": {
     "obsidian-kit": {
-      "ref": "0.171.0"
+      "ref": "0.172.0"
     },
     "code-kit": {
-      "ref": "0.148.1"
+      "ref": "0.152.0"
     }
   },
   "targets": [
@@ -18,7 +18,8 @@
         "vault-path",
         "shared-settings",
         "output-target",
-        "endpoint-origin"
+        "endpoint-origin",
+        "model-profile-list"
       ],
       "rewrite": [
         [
@@ -70,7 +71,8 @@
         "fold-case",
         "filename-template",
         "read-value",
-        "sha256"
+        "sha256",
+        "model-profiles"
       ]
     },
     {
@@ -95,7 +97,18 @@
         "external-settings",
         "dropdown-measure",
         "plugin-dir",
-        "settings-file-notices"
+        "settings-file-notices",
+        "collapsible",
+        "device-store",
+        "endpoint-source",
+        "llm-connection-strings",
+        "number-setting",
+        "plugin-settings",
+        "prompt-text",
+        "request-section",
+        "request-session",
+        "setting-status",
+        "clipboard"
       ],
       "rewrite": [
         [
@@ -104,6 +117,10 @@
         ],
         [
           "../pure/",
+          "../kit/"
+        ],
+        [
+          "../vendor/code-kit/web/",
           "../kit/"
         ]
       ]
@@ -139,7 +156,8 @@
         "endpoint-list",
         "model-picker",
         "endpoint-secrets",
-        "endpoint-status-text"
+        "endpoint-status-text",
+        "key-servers"
       ],
       "rewrite": [
         [
@@ -239,6 +257,20 @@
         [
           "../../../obsidian/",
           "../../../kit-obsidian/"
+        ]
+      ]
+    },
+    {
+      "dir": "src/vendor/kit",
+      "source": "code-kit",
+      "from": "src/ts/web",
+      "modules": [
+        "clipboard"
+      ],
+      "rewrite": [
+        [
+          "../pure/",
+          "./"
         ]
       ]
     }

@@ -9,6 +9,16 @@ All notable changes to this project are documented here. The format follows [Kee
 - **Model profiles.** A profile holds values for one or more models: temperature (also per task), top p, top k, min p, presence penalty, thinking level, context window and answer length, each optional. Create it under “Model profiles” and assign it next to a model under “Models”. Plugins that know profiles take the values when you switch to such a model; a value you set in the plugin itself wins. Without a profile nothing changes.
 - API: `profileFor(model)` and `adoptProfile(model, values)` (both additive, `version` stays 1).
 
+### Security
+
+- A token now belongs to the server it was entered for on this device (scheme, host and port). If the address of an entry changes to another server, the token is not sent there and other plugins get `secret-missing`; the row says which server it was entered for and offers “Use it here too”. Endpoints that are set up already keep working: on the first start with this version, a stored token counts for the address in the settings. The row also says when the token is missing on this device.
+- A request with a token accepts `http` and `https` addresses only, and a failed request on mobile no longer quotes a header value or a password.
+
+### Fixed
+
+- A model list whose address cannot be read is called that.
+- Rare losses in the settings file: a damaged file arriving from another device is no longer overwritten by the first change, and changes are still saved when the start of the plugin failed after reading the settings.
+
 ### Changed
 
 - `data.json` has a new key `profiles`. A second device on an older version drops it when it saves; the manager keeps a copy per device and puts the profiles back, with a notice.

@@ -75,7 +75,7 @@ The plugin adds nothing to the command palette and has no ribbon icon; everythin
 | Enabled | Disabled endpoints are never handed to a plugin. | on |
 | Never steps in | The endpoint is not used as a replacement for one listed above it with the same capability, whether that one does not answer, is switched off or lacks its token. It is still used when it is first in the list for a capability, or when you choose it in a plugin. | off; on for a new Claude endpoint (existing ones stay as they are) |
 | Allow unencrypted on the home network | Shown when the row has a token and a plain `http` address of another device. Without it the token is not sent there. Anyone on that network can read a token sent this way, so switch it on only for a server in your own home network. | off |
-| API token | Stored in the Obsidian keychain, never in `data.json`. | none |
+| API token | Stored in the Obsidian keychain, never in `data.json`. It belongs to the server it was entered for on this device; after a change to another server the row offers “Use it here too”. | none |
 | Default model | Hint that plugins may use; each plugin decides for itself. | empty |
 | Family (per model) | Which model family a model belongs to. | suggested from the name |
 | Images (per model) | Whether the model reads images: **automatic**, **yes** or **no**. Plugins and the command line get your choice instead of the value derived from the name. | automatic |

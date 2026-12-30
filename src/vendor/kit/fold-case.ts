@@ -1,4 +1,4 @@
-// vendored from code-kit@0.148.1, src/ts/pure/fold-case.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.152.0, src/ts/pure/fold-case.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** A name or key as a case-insensitive, composition-insensitive file system compares it: decomposed, then lower, upper, lower, then composed.
  *
  *  Decomposed first, because a Greek letter with diaeresis and accent (`ΐ`, `ΰ`) has no composed capital: folded from NFC, `ΐ` and `Ϊ́` were two

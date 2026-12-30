@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.0, src/obsidian/endpoint-list.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.172.0, src/obsidian/endpoint-list.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /* Geordneter Endpunkt-Fallback-Listen-Editor: eine Setting-Zeile je Endpunkt (URL ·
  * Schlüssel · Modell-Override · „zuerst verwenden" · entfernen) plus Adder-Zeile,
  * Status-Icon, Rollenzeile, Drittanbieter-Hinweis und Preset-Knöpfe.
@@ -71,6 +71,13 @@ export interface EndpointListStrings {
   secretChange?: string;
   secretClear?: string;
   secretUnavailable?: string;
+  /** Der Schlüssel der Zeile wurde für einen anderen Server eingegeben und wird nicht gesendet (`heldFor`): Name, Erklärung mit dessen Adresse und Knopf der Hinweis-Zeile. */
+  secretHeld?: string;
+  secretHeldDesc?: (server: string) => string;
+  secretAllowHere?: string;
+  /** Die Zeile nennt einen Schlüsselbund-Eintrag, den es auf diesem Gerät nicht gibt (neues Gerät, gelöschte App-Daten): Name und Erklärung der Hinweis-Zeile. */
+  secretMissing?: string;
+  secretMissingDesc?: string;
 }
 
 /** Kontextlänge des Zeilen-Modells in Token: was der Server GELADEN hat und was das Modell höchstens kann.
@@ -326,6 +333,34 @@ export function buildEndpointList<T extends EndpointConfig = EndpointConfig>(opt
       });
       syncBlocked();
     };
+    /** Hinweis unter der Zeile, solange ihr Schlüssel nicht mitgeht: Er liegt für einen anderen Server (mit dem Knopf, ihn hier freizugeben) oder fehlt auf diesem Gerät. */
+    let keyNoteEl: HTMLElement | null = null;
+    const syncKeyNote = (): void => {
+      keyNoteEl?.remove(); keyNoteEl = null;
+      if (isAdder || !secret) return;
+      const now = currentOf();
+      const server = secret.heldFor?.(now) ?? null;
+      const missing = server === null && secret.available && !!now.secretId && !secret.has(now, i) && opts.strings.secretMissing !== undefined;
+      if (server === null && !missing) return;
+      keyNoteEl = s.controlEl.createDiv({ cls: "okit-ep-extra okit-ep-key-note" });
+      keyNoteEl.setAttribute("role", "status");
+      const row = new Setting(keyNoteEl);
+      if (server === null) { row.setName(opts.strings.secretMissing ?? "").setDesc(opts.strings.secretMissingDesc ?? ""); return; }
+      row.setName(opts.strings.secretHeld ?? "").setDesc(opts.strings.secretHeldDesc?.(server) ?? server);
+      if (!secret.allowHere) return;
+      row.addButton((b) => b.setButtonText(opts.strings.secretAllowHere ?? "").onClick(() => {
+        if (!stillShown()) return;
+        secret.allowHere?.(currentOf());
+        opts.cache.invalidate(normalizeEndpoint(currentOf().url));
+        opts.modelContext?.invalidate?.(currentOf());
+        if (rowwise) refresh(); else lockRows();
+        // Die Liste gleich noch einmal setzen und speichern: Plugins verwerfen ihre gemerkten Endpunkte (noch ohne Schlüssel) erst dabei, auch den einer zweiten Verbindung für Bilder.
+        opts.set(opts.get());
+        settle(opts.save().then(() => opts.reconnect()));
+      }));
+    };
+    /** Geht mit dieser Zeile gerade ein Schlüssel hinaus? */
+    const sendsKey = (): boolean => (secret ? secret.has(currentOf(), i) && keyNoteEl === null : carriesApiKey(currentOf()));
     const syncThirdPartyIcon = (hasKey: boolean): void => {
       syncInsecure(hasKey);
       if (hasKey) {
@@ -375,8 +410,17 @@ export function buildEndpointList<T extends EndpointConfig = EndpointConfig>(opt
       let updated = applyEndpointEdit(before, i, field, value, isAdder) as T[];
       if (JSON.stringify(updated) === JSON.stringify(before)) return;   // unverändert → kein Re-Render
       const urlEdit = field === "url";
-      // Die Freigabe „Schlüssel über http“ gilt für den Ort, den der Nutzer freigegeben hat, nicht für die Zeile.
       const was = before[i];
+      // Ein Schlüssel im Klartext gehört zu dem Server, für den er eingegeben wurde: Der Hook vermerkt ihn. Ohne Hook fällt er bei einem anderen Server aus dem Eintrag.
+      if (urlEdit && !isAdder && was?.apiKey?.trim() && updated.length === before.length && !sameEndpointOrigin(was.url, value)) {
+        updated = updated.map((e, at) => {
+          if (at !== i) return e;
+          if (secret?.keepKey) return secret.keepKey(was, e);
+          const { apiKey: _dropped, ...rest } = e;
+          return rest as T;
+        });
+      }
+      // Die Freigabe „Schlüssel über http“ gilt für den Ort, den der Nutzer freigegeben hat, nicht für die Zeile.
       if (urlEdit && !isAdder && was?.allowInsecureHttp === true && updated.length === before.length && !sameEndpointOrigin(was.url, value.trim())) {
         updated = updated.map((e, at) => {
           if (at !== i) return e;
@@ -474,7 +518,9 @@ export function buildEndpointList<T extends EndpointConfig = EndpointConfig>(opt
         bind();
         if (rowwise) {
           rebuildSecret(false);
-          syncThirdPartyIcon(hook.has(currentOf(), i));
+          // Ging der Schlüssel eben noch nicht mit, liefen Probe und Modell-Liste ohne ihn.
+          if (keyNoteEl === null) syncThirdPartyIcon(sendsKey());
+          else refresh();
           settle(opts.save().then(() => opts.reconnect()));
           return;
         }
@@ -645,6 +691,7 @@ export function buildEndpointList<T extends EndpointConfig = EndpointConfig>(opt
       warnIcon?.remove(); warnIcon = null;
       contextEl?.remove(); contextEl = null;
       thirdPartyIcon?.remove(); thirdPartyIcon = null;
+      keyNoteEl?.remove(); keyNoteEl = null;
       probed = null;
       stateEl?.remove(); stateEl = null;
       if (ep) {
@@ -690,7 +737,8 @@ export function buildEndpointList<T extends EndpointConfig = EndpointConfig>(opt
         // Sachlicher Hinweis, keine Warnung vor einem Fehler — Form/Icon + Text, nie Farbe allein
         // (WCAG 1.4.1); NIE den Schlüssel selbst im Text/Tooltip. syncThirdPartyIcon() hält das
         // danach auch beim apiKey-Commit aktuell (siehe dort), ohne den Tab neu zu bauen.
-        syncThirdPartyIcon(secret ? secret.has(currentOf(), i) : carriesApiKey(currentOf()));
+        syncKeyNote();
+        syncThirdPartyIcon(sendsKey());
       }
     };
     const drawExtra = (): void => {

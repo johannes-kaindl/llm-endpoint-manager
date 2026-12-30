@@ -1,4 +1,4 @@
-// vendored from code-kit@0.148.1, src/ts/pure/sampling-profiles.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.152.0, src/ts/pure/sampling-profiles.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Request profiles for local and hosted LLM backends: which sampling values, which
  *  reasoning_effort and which minimum token budget a plugin sends, per model family × mode,
  *  and which of those fields a backend actually honours.
@@ -121,6 +121,7 @@ const QWEN4_CARD = "model card Qwen/Qwen4-35B-A3B, revision 849378c (llm-setup r
 const QWEN4_GENERIC = "not measured: the generic value, thinking fields stay at the default for this family (decision 2026-12-11)";
 const QWEN4_LMS = "llm-setup 2026-12-04/06, qwen4-35b-a3b on LM Studio (GGUF): none gives 0 reasoning tokens; the template maps medium to its default high and minimal to low";
 const QWEN38_CARD = "model card Qwen/Qwen3.8-27B (retrieved 2026-09-20)";
+const QWEN36_CARD = "model card Qwen/Qwen3.6-35B-A3B, section Best Practices (retrieved 2026-12-30)";
 const QWEN_GREEDY = "Qwen docs quickstart (Qwen3): no greedy decoding while thinking; transferred, supported by harness night run 2026-09-19";
 const HARNESS = "llm-benchmark-harness night run 2026-09-19, max reasoning tokens per level, rounded up";
 const GEMMA_LMS = "kitcc-w22 2026-10-14, google/gemma-4-e4b on LM Studio (one model size): none ignored, thought in content; low/minimal/medium/high/no field think into reasoning_content; google/gemma-4-e2b writes the thought into content at none as well (kit round W40 2026-12-02)";
@@ -167,8 +168,13 @@ export const FAMILIES: Record<FamilyId, FamilyProfile> = {
   },
   "qwen3.6": {
     label: "Qwen 3.6",
-    thinking: { top_p: u(0.95, "LM Studio hub model.yaml (llm-setup)"), top_k: u(20, "LM Studio hub model.yaml (llm-setup)") },
-    noThinking: { top_p: u(0.95, "LM Studio hub model.yaml (llm-setup)"), top_k: u(20, "LM Studio hub model.yaml (llm-setup)") },
+    // The card names presence_penalty 1.5 for general thinking tasks and 0.0 for precise coding; the family values hold for every
+    // mode (the agent's too), so thinking sends none, which leaves the server at 0.
+    thinking: { top_p: u(0.95, QWEN36_CARD), top_k: u(20, QWEN36_CARD), min_p: u(0, QWEN36_CARD) },
+    noThinking: {
+      top_p: u(0.8, QWEN36_CARD), top_k: u(20, QWEN36_CARD), min_p: u(0, QWEN36_CARD),
+      presence_penalty: u(1.5, QWEN36_CARD),
+    },
     effort: withAbove({
       off: ms("none", QWEN36_LMS_OFF), low: ms("low", QWEN36_LMS_LEVEL),
       medium: ms("medium", QWEN36_LMS_LEVEL), high: ms("high", QWEN36_LMS_LEVEL),
@@ -512,6 +518,38 @@ export function resolveThinkingLevel(
   return best;
 }
 
+/** The values a user sets for one model (0.150.0), assigned to it in the endpoint manager. A missing value means "the default": the
+ *  family table, the mode or the plugin's own general setting. Ranking per field: the plugin's own value for this model
+ *  (`overrides`, a thinking level chosen for it) over the profile, the profile over everything else. Build one from untrusted data
+ *  with `sanitizeModelProfile` (`model-profiles`). */
+export interface ModelProfile {
+  id: string;
+  name: string;
+  temperature?: number;
+  /** A temperature for one mode; the other modes take `temperature`. */
+  temperatureByMode?: Partial<Record<ModeId, number>>;
+  top_p?: number;
+  top_k?: number;
+  min_p?: number;
+  presence_penalty?: number;
+  /** Not applied in mode `complete` ({@link profileThinking}). */
+  thinking?: ThinkingLevel;
+  /** Tokens the plugin may fill. Not a request field: a plugin that budgets its context reads it. */
+  contextWindow?: number;
+  /** Answer length. Replaces the plugin's budget, never in mode `complete`. */
+  maxTokens?: number;
+}
+
+/** Mode `complete` (inline completion) is short and without thinking by design: a profile's `thinking` and `maxTokens` are meant
+ *  for answers, not for ghost text, so they do not apply there. */
+const PROFILE_EXEMPT: ModeId = "complete";
+
+/** The profile's thinking level for `mode`, or `undefined` (none set, not a level, or mode `complete`). */
+export function profileThinking(profile: ModelProfile | null | undefined, mode: ModeId): ThinkingLevel | undefined {
+  if (!profile || mode === PROFILE_EXEMPT) return undefined;
+  return isLevel(profile.thinking) ? profile.thinking : undefined;
+}
+
 export interface ResolveInput {
   family: FamilyId | null;
   mode: ModeId;
@@ -530,11 +568,15 @@ export interface ResolveInput {
   maxTokens?: number;
   /** Already selected for this mode × family, already validated. */
   overrides?: Partial<Record<FieldId, number | string>>;
+  /** The profile of the model (0.150.0). Sits below `overrides` and above family and mode; a value outside its range is ignored.
+   *  `thinking` above is NOT derived from it: resolve the level with {@link thinkingFor} first. */
+  profile?: ModelProfile | null;
 }
 export type FieldState =
   | "sent-effective" | "sent-unproven" | "not-sent-ignored" | "not-sent-unsupported"
   | "not-sent-unknown-family" | "not-sent-no-value";
-export type FieldOrigin = "mode" | "family" | "override" | "reserve" | "plugin";
+/** `profile`: from the model's {@link ModelProfile}; the row's `source` is the profile's name. */
+export type FieldOrigin = "mode" | "family" | "override" | "reserve" | "plugin" | "profile";
 export type FieldNote = "raised-to-reserve" | "raised-to-thinking-floor" | "below-thinking-floor" | "off-not-possible" | "override-below-backend-min";
 export interface FieldExplain {
   field: FieldId;
@@ -588,9 +630,20 @@ export function resolveRequestParams(rawInput: ResolveInput): ResolvedRequest {
   // 1. temperature: mode, floor while thinking, override wins
   const mode = MODES[input.mode];
   const floor = thinkingOn ? fam?.thinkingTemperatureFloor : undefined;
+  const profile = input.profile ?? null;
+  // A profile value, checked against the global range (the profile comes from another plugin's API); `undefined` = not set.
+  const fromProfile = (field: Exclude<FieldId, "reasoning_effort">, raw: unknown): number | undefined => {
+    const v = validateOverride(field, raw);
+    return typeof v === "number" ? v : undefined;
+  };
+  const profileTemperature = profile ? (fromProfile("temperature", profile.temperatureByMode?.[input.mode]) ?? fromProfile("temperature", profile.temperature)) : undefined;
   if (typeof ov.temperature === "number") {
     const c: Candidate = { value: ov.temperature, origin: "override" };
     if (floor && ov.temperature < floor.value) c.note = "below-thinking-floor";
+    candidates.set("temperature", c);
+  } else if (profile && profileTemperature !== undefined) {
+    const c: Candidate = { value: profileTemperature, origin: "profile", source: profile.name };
+    if (floor && profileTemperature < floor.value) c.note = "below-thinking-floor";
     candidates.set("temperature", c);
   } else if (floor && mode.temperature.value < floor.value) {
     candidates.set("temperature", { value: floor.value, origin: "family", source: floor.source, evidence: floor.evidence, note: "raised-to-thinking-floor" });
@@ -608,6 +661,8 @@ export function resolveRequestParams(rawInput: ResolveInput): ResolvedRequest {
       if (!belowBackendMin(f, o, input.backend)) { candidates.set(f, { value: o, origin: "override" }); continue; }
       overrideNotes.set(f, "override-below-backend-min");
     }
+    const p = profile ? fromProfile(f, profile[f]) : undefined;
+    if (profile && p !== undefined && !belowBackendMin(f, p, input.backend)) { candidates.set(f, { value: p, origin: "profile", source: profile.name }); continue; }
     if (!fam) { candidates.set(f, "unknown-family"); continue; }
     const s = (thinkingOn ? fam.thinking : fam.noThinking)[f];
     candidates.set(f, s ? { value: s.value, origin: "family", source: s.source, evidence: s.evidence } : "no-value");
@@ -625,8 +680,9 @@ export function resolveRequestParams(rawInput: ResolveInput): ResolvedRequest {
     candidates.set("reasoning_effort", { value: GENERIC_EFFORT[input.thinking], origin: "mode" });
   }
 
-  // 4. max_tokens: plugin budget (or override), raised to the family's reserve
-  const base = typeof ov.max_tokens === "number" ? ov.max_tokens : input.maxTokens;
+  // 4. max_tokens: override, else the profile's answer length (not in mode `complete`), else the plugin budget; raised to the family's reserve
+  const profileMax = profile && input.mode !== PROFILE_EXEMPT ? fromProfile("max_tokens", profile.maxTokens) : undefined;
+  const base = typeof ov.max_tokens === "number" ? ov.max_tokens : (profileMax ?? input.maxTokens);
   if (base === undefined) {
     candidates.set("max_tokens", "no-value");
   } else {
@@ -635,6 +691,8 @@ export function resolveRequestParams(rawInput: ResolveInput): ResolvedRequest {
     if (reserve && base < reserve.value) {
       const source = unstreamedTop ? `${reserve.source}; non-streaming: the reserve of high instead of that of ${input.thinking}, a large max_tokens runs into the request time limit` : reserve.source;
       candidates.set("max_tokens", { value: reserve.value, origin: "reserve", source, evidence: reserve.evidence, note: "raised-to-reserve" });
+    } else if (profile && typeof ov.max_tokens !== "number" && profileMax !== undefined) {
+      candidates.set("max_tokens", { value: base, origin: "profile", source: profile.name });
     } else {
       candidates.set("max_tokens", { value: base, origin: typeof ov.max_tokens === "number" ? "override" : "plugin" });
     }
@@ -697,6 +755,9 @@ export interface RequestSettings {
   /** Level the chat toggle switches to when turned on. */
   lastOnLevel: Partial<Record<ModeId, ThinkingLevel>>;
   levelPickerInChat: boolean;
+  /** A level chosen for ONE model (0.150.0), keyed by the model name on the wire. Written only where the model's profile sets a
+   *  level: the choice would otherwise be swallowed by the profile. Absent while empty. */
+  thinkingByModel?: Record<string, Partial<Record<ModeId, ThinkingLevel>>>;
 }
 export const DEFAULT_REQUEST_SETTINGS: RequestSettings = { overrides: {}, thinking: {}, lastOnLevel: {}, levelPickerInChat: false };
 
@@ -783,9 +844,18 @@ export function sanitizeRequestSettings(raw: unknown): { settings: RequestSettin
   let levelPickerInChat = false;
   if (typeof raw.levelPickerInChat === "boolean") levelPickerInChat = raw.levelPickerInChat;
   else if (raw.levelPickerInChat !== undefined) dropped.push("levelPickerInChat");
+  // Model names are the user's data, so the map has no prototype keys to collide with (`fromEntries` defines own properties).
+  const byModel: [string, Partial<Record<ModeId, ThinkingLevel>>][] = [];
+  if (isRecord(raw.thinkingByModel)) {
+    for (const [model, levels] of Object.entries(raw.thinkingByModel)) {
+      const kept = levelMap(levels, `thinkingByModel.${model}`, dropped);
+      if (!isRecord(levels)) dropped.push(`thinkingByModel.${model}`);
+      else if (Object.keys(kept).length > 0) byModel.push([model, kept]);
+    }
+  }
   // Sorted, not in input key order: a port in another language (Lua) cannot see that order, and the list is only shown.
   dropped.sort();
-  return { settings: { overrides, thinking, lastOnLevel, levelPickerInChat }, dropped };
+  return { settings: { overrides, thinking, lastOnLevel, levelPickerInChat, ...(byModel.length > 0 ? { thinkingByModel: Object.fromEntries(byModel) } : {}) }, dropped };
 }
 
 /** What `loadRequestSettings` returns: the validated block, and the paths of stored values that failed
@@ -824,8 +894,19 @@ export function loadRequestSettings(raw: unknown, migrations: readonly LegacyReq
   return { request, dropped };
 }
 
-export function thinkingFor(s: RequestSettings, mode: ModeId): ThinkingLevel {
-  return s.thinking[mode] ?? MODES[mode].thinking;
+/** The model a request goes to, as far as the level depends on it (0.150.0). */
+export interface ThinkingContext {
+  profile?: ModelProfile | null;
+  /** The model name on the wire. */
+  model?: string;
+}
+const ownLevel = (s: RequestSettings, mode: ModeId, model: string | undefined): ThinkingLevel | undefined =>
+  model && s.thinkingByModel && Object.hasOwn(s.thinkingByModel, model) ? s.thinkingByModel[model]?.[mode] : undefined;
+
+/** The level of `mode`: the one chosen for this model, else the profile's, else the plugin's level for the mode, else the mode's
+ *  default. Without `ctx` it is the plugin's level or the default, as before. */
+export function thinkingFor(s: RequestSettings, mode: ModeId, ctx: ThinkingContext = {}): ThinkingLevel {
+  return ownLevel(s, mode, ctx.model) ?? profileThinking(ctx.profile, mode) ?? s.thinking[mode] ?? MODES[mode].thinking;
 }
 export function onLevelFor(s: RequestSettings, mode: ModeId): ThinkingLevel {
   const stored = s.lastOnLevel[mode];
@@ -848,9 +929,22 @@ export function onLevelFor(s: RequestSettings, mode: ModeId): ThinkingLevel {
  *  The first two build a new object with flat copies, as here. **obsidian-kit's differs in one respect:** it deep-clones the whole
  *  settings first and writes into the clone, so its result shares nothing with the input; its other handlers write into that clone
  *  (`overrides`) afterwards, which is why. The values written are the same in all three (differential test). */
-export function withThinkingLevel(request: RequestSettings, mode: ModeId, level: ThinkingLevel): RequestSettings {
+export function withThinkingLevel(request: RequestSettings, mode: ModeId, level: ThinkingLevel, ctx: ThinkingContext = {}): RequestSettings {
   if (!(MODE_IDS as readonly string[]).includes(mode) || !(THINKING_LEVELS as readonly string[]).includes(level)) return request;
-  const next: RequestSettings = { ...request, thinking: { ...request.thinking, [mode]: level } };
+  const { model } = ctx;
+  const others = Object.entries(request.thinkingByModel ?? {}).filter(([name]) => name !== model);
+  const mine: Partial<Record<ModeId, ThinkingLevel>> = { ...(model && request.thinkingByModel && Object.hasOwn(request.thinkingByModel, model) ? request.thinkingByModel[model] : {}) };
+  // The profile sets a level for this model: the choice belongs to the model, the plugin's general level stays. Otherwise it is
+  // the general level as before, and an older per-model choice of this mode goes (it would shadow the new one).
+  // Choosing the profile's own level stores nothing: the model follows its profile again (the only way back to it).
+  const fromProfile = profileThinking(ctx.profile, mode);
+  const perModel = model !== undefined && model !== "" && fromProfile !== undefined;
+  const next: RequestSettings = perModel ? { ...request } : { ...request, thinking: { ...request.thinking, [mode]: level } };
+  if (perModel && level !== fromProfile) mine[mode] = level; else delete mine[mode];
+  if (model && (perModel || request.thinkingByModel !== undefined)) {
+    const all = Object.fromEntries(Object.keys(mine).length > 0 ? [...others, [model, mine] as const] : others);
+    if (Object.keys(all).length > 0) next.thinkingByModel = all; else delete next.thinkingByModel;
+  }
   if (level !== "off") next.lastOnLevel = { ...request.lastOnLevel, [mode]: level };
   return next;
 }

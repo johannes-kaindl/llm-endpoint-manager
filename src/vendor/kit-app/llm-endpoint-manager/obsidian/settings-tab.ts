@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.0, src/apps/llm-endpoint-manager/obsidian/settings-tab.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.172.0, src/apps/llm-endpoint-manager/obsidian/settings-tab.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Einstellungen, deklarativ: `getSettingDefinitions()` gibt die Seite der Kit-Übersicht (`settings-overview`) zurück, Hilfe-Zeile zuerst (UI-STANDARD § 8), die Überschriften sind die festen Bereichsnamen des Kits.
 // Zuordnung: Endpunkte, Modelle und API-Tokens → Verbindung (alles, was den Zugang zu den Servern ausmacht); „Plugins, die diese Endpunkte nutzen“ (Protokoll der letzten Aufrufer, rein lesend) → Erweitert (Diagnose).
 // Vier Zeilen liegen unter der Schwelle von 20: eine Seite mit zwei Abschnitten, keine Unterseiten. Alle Zeilen sind `render`-Hatches; jede Änderung ihres Zustands zeichnet über `refreshUi()` (`refreshSettingsTab`) neu.
@@ -7,6 +7,11 @@ import type { EndpointManagerController } from "./controller";
 import { createViewKeeper } from "../../../kit-obsidian/keep-view";
 import { getLang, t } from "../../../kit/i18n";
 import { confirmAction } from "../../../kit-obsidian/confirm";
+import { promptText } from "../../../kit-obsidian/prompt-text";
+import { collapsibleSection } from "../../../kit-obsidian/collapsible";
+import { applyNumberSetting } from "../../../kit-obsidian/number-setting";
+import { resolveLlmConnectionStrings } from "../../../kit-obsidian/llm-connection-strings";
+import { PROFILE_SAMPLING_FIELDS, type AssignedModelProfile } from "../../../kit/model-profiles";
 import { refreshSettingsTab, settingBodyHost } from "../../../kit-obsidian/settings_walker";
 import { installSettingsOverviewRefresh, settingsOverviewDefinitions, type SettingsArea } from "../../../kit-obsidian/settings-overview";
 import { buildEndpointList, type EndpointListStrings, type EndpointSecretHook } from "../../../kit-obsidian/endpoint-list";
@@ -14,7 +19,7 @@ import { createModelListCache, type ModelListCache } from "../../../kit/model-li
 import { endpointStatusText, endpointWarningText } from "../../../kit-obsidian/endpoint-status-text";
 import { authHeaders, EndpointInsecureError, needsInsecureHttpOptIn, type EndpointRole } from "../../../kit/endpoint_config";
 import { normalizeEndpoint } from "../../../kit/endpoint";
-import { BACKEND_IDS, BACKENDS, FAMILIES, FAMILY_IDS, MODEL_FAMILIES, type BackendId, type FamilyId } from "../../../kit/sampling-profiles";
+import { BACKEND_IDS, BACKENDS, FAMILIES, FAMILY_IDS, MODE_IDS, MODEL_FAMILIES, THINKING_LEVELS, rangeFor, type BackendId, type FamilyId, type ThinkingLevel } from "../../../kit/sampling-profiles";
 import { probeBaseUrl, probeEndpoint, type ModelKind } from "../../../kit/capabilities";
 import { embeddingVerdict, modelKindAskable } from "../core/embedding-check";
 import { CAPABILITIES, PROVIDERS, DEFAULT_SHORTCUT_NAME, DEFAULT_SHORTCUT_TIMEOUT_MS, labelFromUrl, newId, withProvider, type ManagedEndpoint, type Provider } from "../core/model";
@@ -52,9 +57,13 @@ export class LlmEndpointManagerSettingTab extends PluginSettingTab {
   private ownSaves = 0;
   private unsubscribeChanged: (() => void) | null = null;
   /** Hält Scrollstand und Feld über jedes Neuzeichnen (Kit `keep-view`); die Endpunkt-Liste ist eine einzige Einstellung. */
-  private view = createViewKeeper(() => this.containerEl, ".okit-ep-row");
+  private view = createViewKeeper(() => this.containerEl, ".okit-ep-row, .okit-collapsible-body > .setting-item");
+  /** Abbau der Zahlenfelder der Profile: übernimmt eine getippte Zahl, die noch kein `change` gemeldet hat. */
+  private openNumbers: (() => void)[] = [];
   private rowReach = new Map<string, boolean>();
   private rowProbes = new Map<string, Promise<unknown>>();
+  /** Welche Profil-Abschnitte offen sind: nur für diese Sitzung, damit ein Neuzeichnen sie nicht zuklappt. */
+  private profileCollapsed = new Map<string, boolean>();
 
   constructor(app: App, owner: Plugin, readonly ctl: EndpointManagerController) {
     super(app, owner);
@@ -67,6 +76,7 @@ export class LlmEndpointManagerSettingTab extends PluginSettingTab {
       { kind: "connection", items: [
         { name: t("set.endpoints"), desc: t("set.endpointsDesc"), render: (s: Setting) => { this.renderEndpoints(s); } },
         { name: t("models.heading"), render: (s: Setting) => { this.renderModelsAndBackend(s); } },
+        { name: t("profiles.heading"), desc: t("profiles.desc"), render: (s: Setting) => { this.renderProfiles(s); return () => { this.flushNumbers(); }; } },
         { name: t("set.groupKeychain"), render: (s: Setting) => { this.renderKeychainStatus(s); } },
       ] },
       { kind: "advanced", items: [
@@ -79,7 +89,12 @@ export class LlmEndpointManagerSettingTab extends PluginSettingTab {
     return settingsOverviewDefinitions({ help: { repo: "llm-endpoint-manager" }, areas: this.areas(), lang: getLang() });
   }
 
+  private flushNumbers(): void {
+    for (const commit of this.openNumbers.splice(0)) commit();
+  }
+
   hide(): void {
+    this.flushNumbers();
     this.stopWatching();
     this.contextCache.clear();
     this.embeddingKinds.clear();
@@ -112,6 +127,8 @@ export class LlmEndpointManagerSettingTab extends PluginSettingTab {
         : t("ep.context.max", (c.maxContextLength ?? 0).toLocaleString(getLang())),
       checkConnection: t("ep.checkConnection"), saveFailed: t("ep.saveFailed"),
       secretSaved: t("ep.secretSaved"), secretChange: t("ep.secretChange"), secretClear: t("ep.secretClear"), secretUnavailable: t("ep.secretUnavailable"),
+      secretHeld: t("ep.secretHeld"), secretHeldDesc: (server) => t("ep.secretHeldDesc", server), secretAllowHere: t("ep.secretAllowHere"),
+      secretMissing: t("ep.secretMissing"), secretMissingDesc: t("ep.secretMissingDesc"),
     };
   }
 
@@ -121,6 +138,9 @@ export class LlmEndpointManagerSettingTab extends PluginSettingTab {
       has: (cfg) => cfg.secretId !== undefined && this.ctl.secrets.has(cfg.secretId),
       set: (cfg, _i, value) => this.own(() => this.ctl.setSecret(cfg, value)),
       clear: (cfg) => this.own(() => this.ctl.clearSecret(cfg)),
+      heldFor: (cfg) => this.ctl.heldFor(cfg),
+      // Als eigene Änderung: Die Zeile zeichnet sich selbst neu, der ganze Tab muss es nicht.
+      allowHere: (cfg) => { void this.own(() => { this.ctl.allowTokenHere(cfg); return Promise.resolve(); }); },
     };
   }
 
@@ -204,7 +224,7 @@ export class LlmEndpointManagerSettingTab extends PluginSettingTab {
       strings: this.endpointStrings(), cache: this.modelLists,
       get: () => this.ctl.settings.endpoints,
       set: (eps) => { this.applyEndpointList(eps); },
-      active: () => firstActiveUrl(this.ctl.settings.endpoints, "chat", (u) => this.rowReach.get(u), (sid) => this.ctl.secrets.get(sid)),
+      active: () => firstActiveUrl(this.ctl.settings.endpoints, "chat", (u) => this.rowReach.get(u), this.ctl.token),
       clientFor: (cfg) => this.rowClient(cfg),
       save: () => this.own(() => this.ctl.saveSettings()),
       reconnect: () => { this.ctl.handle.reachability.clear(); return Promise.resolve(); },
@@ -303,7 +323,6 @@ export class LlmEndpointManagerSettingTab extends PluginSettingTab {
     const embed = host.createDiv({ cls: "lem-row-embed" });
     embed.setAttribute("data-for", cfg.id);
     this.syncEmbeddingNote(host, cfg.id);
-    if (cfg.secretId && !this.ctl.secrets.has(cfg.secretId)) host.createDiv({ cls: "lem-row-warn", text: t("row.secretMissing") });
   }
 
   /** Kurzbefehl-Name, Timeout und der Probelauf-Knopf (Spec § Baustein 2) — Johannes' iPhone-
@@ -407,7 +426,7 @@ export class LlmEndpointManagerSettingTab extends PluginSettingTab {
     show("", "");
     if (this.embeddingAsking.has(key)) return;
     this.embeddingAsking.add(key);
-    const m = materialize(e, (sid) => this.ctl.secrets.get(sid));
+    const m = materialize(e, this.ctl.token);
     const ask: Promise<ModelKind> = "error" in m ? Promise.resolve("unknown") : loadModelKind(m.config, e.provider).catch((): ModelKind => "unknown");
     void ask.then((kind) => {
       this.embeddingAsking.delete(key);
@@ -453,6 +472,106 @@ export class LlmEndpointManagerSettingTab extends PluginSettingTab {
     void this.ctl.api.models(cfg.id).then((r) => { if (Array.isArray(r)) draw(r); });
   }
 
+  /** Profile: je Profil ein aufklappbarer Block mit seinen Werten (leer = Vorgabe der Familie oder Aufgabe), darunter „Neues Profil“. Zugewiesen wird an der Modellzeile. */
+  private renderProfiles(setting: Setting): void {
+    const host = settingBodyHost(setting);
+    const profiles = this.ctl.settings.profiles;
+    if (profiles.length === 0) host.createDiv({ cls: "lem-row-note", text: t("profiles.none") });
+    for (const profile of profiles) this.renderProfile(host, profile);
+    new Setting(host).addButton((btn) => {
+      btn.setButtonText(t("profiles.new"));
+      btn.onClick(() => { void this.newProfile(); });
+    });
+  }
+
+  private async newProfile(): Promise<void> {
+    const name = await promptText(this.app, { title: t("profiles.newTitle"), okLabel: t("profiles.create"), cancelLabel: t("profiles.cancel") });
+    if (name === null || name.trim() === "") return;
+    const id = await this.own(() => this.ctl.createProfile(name));
+    this.profileCollapsed.set(id, false);
+    this.refreshUi();
+  }
+
+  private profileName(p: Pick<AssignedModelProfile, "name">): string {
+    return p.name || t("profiles.unnamed");
+  }
+
+  private renderProfile(host: HTMLElement, profile: AssignedModelProfile): void {
+    const storage = {
+      getCollapsed: (key: string) => this.profileCollapsed.get(key),
+      setCollapsed: (key: string, collapsed: boolean) => { this.profileCollapsed.set(key, collapsed); },
+    };
+    const count = profile.models.length;
+    const title = count === 1 ? t("profiles.titleOne", this.profileName(profile)) : t("profiles.titleMany", this.profileName(profile), String(count));
+    const body = collapsibleSection(host, { title, key: profile.id, storage });
+    const save = (mutate: (p: AssignedModelProfile) => void): Promise<void> => this.own(() => this.ctl.updateProfile(profile.id, mutate));
+    const texts = resolveLlmConnectionStrings({ lang: getLang() === "de" ? "de" : "en" }).request;
+
+    new Setting(body).setName(t("profiles.name")).addText((tx) => {
+      tx.setValue(profile.name);
+      tx.inputEl.setAttribute("aria-label", t("profiles.name"));
+      tx.inputEl.addEventListener("blur", () => {
+        const name = tx.getValue().trim();
+        if (name === profile.name) return;
+        void save((p) => { p.name = name; }).then(() => this.refreshUi());
+      });
+    });
+    body.createDiv({ cls: "lem-row-note", text: t("profiles.emptyHint") });
+    for (const field of PROFILE_SAMPLING_FIELDS) {
+      const range = rangeFor(field);
+      this.openNumbers.push(applyNumberSetting(new Setting(body), {
+        name: t(`profiles.${field}`), value: () => this.ctl.settings.profiles.find((p) => p.id === profile.id)?.[field],
+        min: range.min, max: range.max, integer: range.int,
+        onChange: (v) => save((p) => { p[field] = v; }),
+        onClear: () => save((p) => { delete p[field]; }),
+      }));
+    }
+    new Setting(body).setName(t("profiles.thinking")).setDesc(t("profiles.thinkingDesc")).addDropdown((d) => {
+      d.addOption("", t("profiles.thinkingDefault"));
+      for (const level of THINKING_LEVELS) d.addOption(level, texts.level(level));
+      d.selectEl.setAttribute("aria-label", t("profiles.thinking"));
+      d.setValue(profile.thinking ?? "");
+      d.onChange((v) => { void save((p) => { if (v) p.thinking = v as ThinkingLevel; else delete p.thinking; }); });
+    });
+    for (const field of ["contextWindow", "maxTokens"] as const) {
+      this.openNumbers.push(applyNumberSetting(new Setting(body), {
+        name: t(`profiles.${field}`), desc: t(`profiles.${field}Desc`), value: () => this.ctl.settings.profiles.find((p) => p.id === profile.id)?.[field],
+        min: 1, integer: true,
+        onChange: (v) => save((p) => { p[field] = v; }),
+        onClear: () => save((p) => { delete p[field]; }),
+      }));
+    }
+    const byMode = collapsibleSection(body, { title: t("profiles.byMode"), key: `${profile.id}:modes`, storage });
+    const range = rangeFor("temperature");
+    for (const mode of MODE_IDS) {
+      this.openNumbers.push(applyNumberSetting(new Setting(byMode), {
+        name: texts.modeHeading(mode), value: () => this.ctl.settings.profiles.find((p) => p.id === profile.id)?.temperatureByMode?.[mode],
+        min: range.min, max: range.max,
+        onChange: (v) => save((p) => { p.temperatureByMode = { ...p.temperatureByMode, [mode]: v }; }),
+        onClear: () => save((p) => {
+          const { [mode]: _gone, ...rest } = p.temperatureByMode ?? {};
+          if (Object.keys(rest).length > 0) p.temperatureByMode = rest; else delete p.temperatureByMode;
+        }),
+      }));
+    }
+    new Setting(body).setName(t("profiles.models")).setDesc(count > 0 ? profile.models.join(", ") : t("profiles.modelsNone")).addButton((btn) => {
+      btn.setButtonText(t("profiles.delete"));
+      btn.onClick(() => { void this.deleteProfile(profile.id); });
+    });
+  }
+
+  private async deleteProfile(id: string): Promise<void> {
+    const profile = this.ctl.settings.profiles.find((p) => p.id === id);
+    if (!profile) return;
+    const ok = await confirmAction(this.app, {
+      title: t("profiles.deleteTitle"), message: t("profiles.deleteMessage", this.profileName(profile), String(profile.models.length)),
+      confirmLabel: t("profiles.deleteConfirm"), cancelLabel: t("profiles.cancel"),
+    });
+    if (!ok) return;
+    await this.own(() => this.ctl.deleteProfile(id));
+    this.refreshUi();
+  }
+
   private renderModelRow(host: HTMLElement, cfg: ManagedEndpoint, row: ModelRow): void {
     const save = async (patch: { family?: FamilyId | null; aliasOf?: string | null; visionChoice?: "yes" | "no" | null }): Promise<void> => {
       const target = this.ctl.settings.endpoints.find((e) => e.id === cfg.id);
@@ -469,6 +588,16 @@ export class LlmEndpointManagerSettingTab extends PluginSettingTab {
       d.setValue(row.family ?? "");
       d.onChange((v) => { void save({ family: v ? (v as FamilyId) : null }); });
     });
+    if (this.ctl.settings.profiles.length > 0) {
+      setting.addDropdown((d) => {
+        d.addOption("", t("models.profileNone"));
+        for (const p of this.ctl.settings.profiles) d.addOption(p.id, this.profileName(p));
+        d.selectEl.setAttribute("aria-label", t("models.profile"));
+        d.setValue(this.ctl.settings.profiles.find((p) => p.models.includes(row.id))?.id ?? "");
+        // Die Zuordnung gilt für den Modellnamen über alle Endpunkte: neu zeichnen, damit Zähler und gleichnamige Zeilen nachziehen.
+        d.onChange((v) => { void this.own(() => this.ctl.assignProfile(row.id, v || null)).then(() => this.refreshUi()); });
+      });
+    }
     setting.addDropdown((d) => {
       d.addOption("", t("models.visionAuto"));
       d.addOption("yes", t("models.visionYes"));

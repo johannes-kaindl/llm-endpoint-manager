@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.0, src/apps/llm-endpoint-manager/core/reachability.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.172.0, src/apps/llm-endpoint-manager/core/reachability.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { normalizeEndpoint } from "../../../kit/endpoint";
 import type { EndpointConfig } from "../../../kit/endpoint_config";
 import { CAPABILITIES, type Capability, type EndpointTransport, type ManagedEndpoint } from "./model";
@@ -31,18 +31,21 @@ export function createReachabilityCache(now: () => number, ttlMs: number = REACH
   };
 }
 
+/** Das Token unter dieser Kennung, wenn es an diese Adresse darf (`obsidian/key-servers`), sonst `null`. */
+export type TokenLookup = (secretId: string, url: string) => string | null;
+
 export interface Materialized { ep: ManagedEndpoint; config: EndpointConfig }
 
 /** ManagedEndpoint → code-kit EndpointConfig mit Token aus dem Schlüsselbund. Das Token kommt
  *  NUR hier ins `apiKey`-Feld — zur Laufzeit, für den Aufrufer, nie in den Zustand. */
-export function materialize(ep: ManagedEndpoint, token: (secretId: string) => string | null): Materialized | { error: "disabled" | "secret-missing"; message: string } {
+export function materialize(ep: ManagedEndpoint, token: TokenLookup): Materialized | { error: "disabled" | "secret-missing"; message: string } {
   if (!ep.enabled) return { error: "disabled", message: "the endpoint is switched off" };
   const config: EndpointConfig = { url: ep.url };
   if (ep.model) config.model = ep.model;
   if (ep.allowInsecureHttp === true) config.allowInsecureHttp = true;
   if (ep.secretId) {
-    const t = token(ep.secretId);
-    if (!t) return { error: "secret-missing", message: "the endpoint expects a token that is not in the keychain of this device" };
+    const t = token(ep.secretId, ep.url);
+    if (!t) return { error: "secret-missing", message: "the endpoint expects a token that is not in the keychain of this device, or was entered there for another server" };
     config.apiKey = t;
   }
   return { ep, config };
@@ -77,7 +80,7 @@ export interface BlockedAuto { id: string; label: string; capability: Capability
 
 /** Gesperrte Einträge („springt nie ein“), die `resolve()` von selbst wählen kann: erster Träger der Fähigkeit, eingeschaltet, mit Token, über
  *  `resolve` wählbar (auch mit dem Opt-in für `anthropic`). Erreichbarkeit zählt nicht. */
-export function blockedAutomatic(eps: ManagedEndpoint[], token: (secretId: string) => string | null): BlockedAuto[] {
+export function blockedAutomatic(eps: ManagedEndpoint[], token: TokenLookup): BlockedAuto[] {
   const out: BlockedAuto[] = [];
   for (const capability of CAPABILITIES) {
     for (const [i, ep] of eps.entries()) {
@@ -106,7 +109,7 @@ export async function resolveFirst(
   cap: Capability,
   cache: ReachabilityCache,
   probe: (m: Materialized) => Promise<boolean>,
-  token: (secretId: string) => string | null,
+  token: TokenLookup,
   transports?: EndpointTransport[],
   substitute?: boolean,
 ): Promise<Materialized | { error: "no-endpoint"; message: string }> {
@@ -132,7 +135,7 @@ export function firstActive(
   eps: ManagedEndpoint[],
   cap: Capability,
   known: (url: string) => boolean | undefined,
-  token: (secretId: string) => string | null,
+  token: TokenLookup,
   transports?: EndpointTransport[],
 ): ManagedEndpoint | null {
   for (const [i, ep] of eps.entries()) {
@@ -148,7 +151,7 @@ export function firstActiveUrl(
   eps: ManagedEndpoint[],
   cap: Capability,
   known: (url: string) => boolean | undefined,
-  token: (secretId: string) => string | null,
+  token: TokenLookup,
   transports?: EndpointTransport[],
 ): string | null {
   const ep = firstActive(eps, cap, known, token, transports);

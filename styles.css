@@ -42,9 +42,11 @@
 @keyframes okit-status-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .okit-status.is-checking .okit-status-icon svg { animation: none; } }
 
-/* Nur Theme-CSS-Variablen (UI-STANDARD). Praefix lem-. Kein !important. */
-/* Erzeugt aus ENDPOINT_LIST_CSS (src/vendor/kit-obsidian/endpoint-list.ts) und LLM_ENDPOINT_MANAGER_CSS (src/vendor/kit-app/llm-endpoint-manager/css.ts): nach jedem Re-Vendoring neu zusammensetzen, nie hier editieren (tests/main.test.ts prueft die Deckung). */
+/* ── MODAL_TITLE_CSS (src/vendor/kit-obsidian/confirm.ts) ── */
+body:not(.is-phone) .okit-titled-modal .modal-title { padding-inline-end: var(--size-4-8); }
+body.is-phone .okit-titled-modal .modal-title { padding-inline: var(--size-4-16); white-space: normal; text-overflow: clip; overflow-wrap: anywhere; }
 
+/* ── ENDPOINT_LIST_CSS (src/vendor/kit-obsidian/endpoint-list.ts) ── */
 /* Pro-Zeile-Status der Endpunkt-Fallback-Liste: Form trägt die Bedeutung, Farbe sekundär (WCAG 1.4.1). */
 .okit-ep-status { display: inline-flex; align-items: center; margin-right: 8px; vertical-align: middle; color: var(--text-muted); }
 .okit-ep-status svg { width: 14px; height: 14px; }
@@ -162,10 +164,37 @@
   text-overflow: ellipsis;
 }
 
+/* ── LLM_ENDPOINT_MANAGER_CSS (src/vendor/kit-app/llm-endpoint-manager/css.ts) ── */
 .setting-item .dropdown.is-measuring {
   left: -10000px;
   top: 0;
 }
+
+.okit-collapsible-header {
+  display: flex; align-items: center; gap: var(--size-4-2);
+  cursor: pointer; padding: var(--size-4-2) 0;
+  font-weight: var(--font-semibold); color: var(--text-normal);
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+.okit-collapsible-header:hover { color: var(--text-accent); }
+.okit-collapsible-header:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: 2px;
+  border-radius: var(--radius-s);
+}
+.okit-collapsible-chevron { display: inline-flex; color: var(--text-muted); }
+.okit-collapsible-body { padding-top: var(--size-4-2); }
+.okit-collapsible-body.is-collapsed { display: none; }
+
+/* Ein Feld füllt die Zeile: eine Adresse oder ein Kommentar ist lang, und ein Feld von Standardbreite schnitt den Platzhalter ab (anysource-sideloader, asl-url-field). */
+.okit-prompt-field { display: block; width: 100%; box-sizing: border-box; }
+textarea.okit-prompt-field { resize: vertical; min-height: calc(var(--size-4-12) * 2); }
+/* Mit Fokus gewinnt Obsidians input:focus (Rand und Schein in der Fokusfarbe, gemessen 1.15.1: der Fehlerrand blieb grau), also nennt die Regel den Fokus mit. */
+.okit-prompt-field[aria-invalid="true"], .okit-prompt-field[aria-invalid="true"]:focus { border-color: var(--text-error); }
+.okit-prompt-field[aria-invalid="true"]:focus { box-shadow: 0 0 0 2px var(--text-error); }
+/* Die Meldung ist Text (der zweite Kanal neben der Randfarbe); leer behält sie ihren Platz nicht, der Dialog darf beim ersten Fehler wachsen. */
+.okit-prompt-error { margin: var(--size-4-1) 0 0; color: var(--text-error); font-size: var(--font-ui-small); }
+.okit-prompt-error:empty { display: none; }
 /* Zusatzzeile je Endpunkt (Label, Protokoll, Fähigkeiten, aktiv) — okit-ep-extra kommt aus dem Kit. */
 .okit-ep-extra .setting-item { border: none; padding: 4px 0; }
 /* Obsidian 1.13+ zieht die Trennlinie jeder Einstellungszeile als ::before (Rand oben, links/rechts eingerückt). In der Zusatzzeile
@@ -206,7 +235,22 @@
 /* Knopfreihe der Vorlagen unter der Endpunkt-Liste: bricht um, statt am rechten Rand abgeschnitten zu werden (sechs Knöpfe seit der Claude-Vorlage). */
 .lem-presets .setting-item-control { flex-wrap: wrap; justify-content: flex-start; }
 
-/* ── MODAL_TITLE_CSS (src/vendor/kit-obsidian/confirm.ts) ── */
+/* ── REQUEST_SECTION_CSS (src/vendor/kit-obsidian/request-section.ts) ── */
+.okit-request-warning { color: var(--text-warning); margin: var(--size-4-2) 0; }
+.okit-request-note { color: var(--text-muted); font-size: var(--font-ui-small); }
+.okit-request-own { border-color: var(--interactive-accent); }
+.okit-request-last { font-size: var(--font-ui-smaller); background: var(--background-secondary); padding: var(--size-4-2); border-radius: var(--radius-s); white-space: pre-wrap; }
+.okit-request-status { display: flex; gap: var(--size-4-2); align-items: center; margin-top: var(--size-4-2); }
+.okit-request-status.is-ok { color: var(--text-success); }
+.okit-request-status.is-warning { color: var(--text-warning); }
+.okit-request-status.is-error { color: var(--text-error); }
+.okit-request-deviation-action { margin-inline-start: var(--size-4-2); }
+.okit-request-deviation { color: var(--text-muted); font-size: var(--font-ui-small); padding-left: var(--size-4-6); }
 
-body:not(.is-phone) .okit-titled-modal .modal-title { padding-inline-end: var(--size-4-8); }
-body.is-phone .okit-titled-modal .modal-title { padding-inline: var(--size-4-16); white-space: normal; text-overflow: clip; overflow-wrap: anywhere; }
+/* ── SETTING_STATUS_CSS (src/vendor/kit-obsidian/setting-status.ts) ── */
+.okit-setting-status-host { flex-wrap: wrap; }
+.okit-setting-status-host > .setting-item-info { flex: 1 1 12em; }
+.okit-setting-status-host > .setting-item-control { flex: 0 1 auto; margin-inline-start: auto; }
+.okit-setting-status { flex: 1 1 100%; display: flex; flex-direction: column; gap: var(--size-4-1); margin-top: var(--size-4-1); }
+.okit-setting-status:empty { display: none; }
+.okit-setting-status .okit-status-label { overflow-wrap: anywhere; }

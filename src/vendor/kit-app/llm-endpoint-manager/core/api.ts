@@ -1,5 +1,6 @@
-// vendored from obsidian-kit@0.171.0, src/apps/llm-endpoint-manager/core/api.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.172.0, src/apps/llm-endpoint-manager/core/api.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { createSignal } from "../../../kit/typed-emitter";
+import { adoptProfileValues, findModelProfile } from "../../../kit/model-profiles";
 import { createModelListCache } from "../../../kit/model-list-cache";
 import { redactKeys } from "../../../kit/redact";
 import { errorMessage } from "../../../kit/error-message";
@@ -12,7 +13,7 @@ import { withVision } from "./model-rows";
 import { byCapability, importEndpoints } from "./list-ops";
 import { blockedAutomatic, newlyBlockedAutomatic, type BlockedAuto } from "./reachability";
 import { toPersisted, type Capability, type ManagedEndpoint, type ManagerSettings, type Provider } from "./model";
-import { createReachabilityCache, materializable, materialize, resolveFirst, type Materialized, type ReachabilityCache } from "./reachability";
+import { createReachabilityCache, materializable, materialize, resolveFirst, type Materialized, type ReachabilityCache, type TokenLookup } from "./reachability";
 
 /** Das Kit-Gegenstück (`resolveEndpointSource`, `embedding-connection`) reicht `transports` auch an `materialize` durch; die vendorte
  *  Schnittstellenzeile nennt nur `caller`. */
@@ -28,6 +29,10 @@ export interface ApiDeps {
   /** Schreibt den neuen Zustand (Import). Der Aufrufer persistiert; die API mutiert nichts still. */
   replaceSettings(next: ManagerSettings): Promise<void>;
   secrets: SecretStore;
+  /** Darf das Token unter dieser Kennung an diese Adresse? Ohne Angabe ja. */
+  mayUse?(secretId: string, url: string): boolean;
+  /** Ein Token wurde für diese Adresse gespeichert. */
+  secretEntered?(secretId: string, url: string): void;
   probe(m: Materialized, provider: Provider): Promise<boolean>;
   listModels(m: Materialized, provider: Provider): Promise<string[]>;
   now(): number;
@@ -43,10 +48,10 @@ export interface ManagerApiHandle {
   invalidateUrl(url: string): void;
 }
 
-function toApiEndpoint(e: ManagedEndpoint, secrets: SecretStore): ApiEndpoint {
+function toApiEndpoint(e: ManagedEndpoint, hasSecret: (secretId: string, url: string) => boolean): ApiEndpoint {
   const out: ApiEndpoint = {
     id: e.id, label: e.label, url: e.url, provider: e.provider, capabilities: [...e.capabilities],
-    enabled: e.enabled, hasSecret: e.secretId !== undefined && secrets.has(e.secretId),
+    enabled: e.enabled, hasSecret: e.secretId !== undefined && hasSecret(e.secretId, e.url),
   };
   if (e.model) out.defaultModel = e.model;
   if (e.backend) out.backend = e.backend;
@@ -76,7 +81,9 @@ export function createManagerApi(deps: ApiDeps): ManagerApiHandle {
   const models = createModelListCache();
   const changed = createSignal();
   const callers: CallerRecord[] = [];
-  const token = (sid: string): string | null => deps.secrets.get(sid);
+  const mayUse = (sid: string, url: string): boolean => deps.mayUse?.(sid, url) ?? true;
+  const token: TokenLookup = (sid, url) => (mayUse(sid, url) ? deps.secrets.get(sid) : null);
+  const hasSecret = (sid: string, url: string): boolean => mayUse(sid, url) && deps.secrets.has(sid);
   const record = (caller: string | undefined, capability?: Capability): void => {
     if (!caller) return;
     callers.push({ caller, capability, at: deps.now() });
@@ -88,8 +95,8 @@ export function createManagerApi(deps: ApiDeps): ManagerApiHandle {
 
   const api: ManagerApi = {
     version: LLM_ENDPOINT_MANAGER_API_VERSION,
-    list(filter) { return byTransport(byCapability(deps.settings().endpoints, filter?.capability), filter?.transports).map((e) => toApiEndpoint(e, deps.secrets)); },
-    get(id) { const e = find(id); return e ? toApiEndpoint(e, deps.secrets) : null; },
+    list(filter) { return byTransport(byCapability(deps.settings().endpoints, filter?.capability), filter?.transports).map((e) => toApiEndpoint(e, hasSecret)); },
+    get(id) { const e = find(id); return e ? toApiEndpoint(e, hasSecret) : null; },
     async resolve(capability, opts) {
       record(opts?.caller, capability);
       const r = await resolveFirst(deps.settings().endpoints, capability, reachability, safeProbe, token, opts?.transports, opts?.substitute);
@@ -122,7 +129,7 @@ export function createManagerApi(deps: ApiDeps): ManagerApiHandle {
     },
     async importEndpoints(eps: EndpointConfig[], capability) {
       const before = blockedAutomatic(deps.settings().endpoints, token);
-      const out = importEndpoints(deps.settings().endpoints, eps, capability, () => deps.mint(), (sid) => deps.secrets.has(sid));
+      const out = importEndpoints(deps.settings().endpoints, eps, capability, () => deps.mint(), hasSecret);
       // Auch bei gescheitertem Schlüsselbund melden: die Liste ist dann schon gespeichert.
       const tell = (): void => {
         const fresh = newlyBlockedAutomatic(before, blockedAutomatic(deps.settings().endpoints, token));
@@ -134,14 +141,13 @@ export function createManagerApi(deps: ApiDeps): ManagerApiHandle {
       // replaceSettings scheitert). `obsidianSecretStore.set` wirft absichtlich bei einem Schlüsselbund,
       // der den Wert nicht persistiert; ein Konsument, der laut Vertrag "error" in result statt
       // try/catch prüft, darf das nie als unbehandelte Rejection sehen.
-      // Die Marken einmaliger Bereinigungen gehören zum Bestand und überleben den Import (sonst liefe die Bereinigung beim nächsten Start erneut).
-      const marks = deps.settings().migrations;
-      await deps.replaceSettings(toPersisted({ version: 1, endpoints: out.endpoints, ...(marks ? { migrations: marks } : {}) }));
+      // Profile und die Marken einmaliger Bereinigungen gehören zum Bestand und überleben den Import (sonst liefe die Bereinigung beim nächsten Start erneut).
+      await deps.replaceSettings(toPersisted({ ...deps.settings(), endpoints: out.endpoints }));
       for (const e of out.endpoints) { reachability.invalidate(e.url); models.invalidate(normalizeEndpoint(e.url)); }
       // Erst NACH dem Secret-Schreiben melden: ein synchroner „changed“-Listener, der sofort
       // `list()`/`get()` ruft, soll `hasSecret` des gerade importierten Endpunkts schon sehen.
       try {
-        for (const s of out.secrets) deps.secrets.set(s.secretId, s.value);
+        for (const s of out.secrets) { deps.secrets.set(s.secretId, s.value); deps.secretEntered?.(s.secretId, s.url); }
       } catch (err) {
         notifyChanged();
         tell();
@@ -152,6 +158,16 @@ export function createManagerApi(deps: ApiDeps): ManagerApiHandle {
       notifyChanged();
       tell();
       return out.result satisfies ImportResult;
+    },
+    profileFor(model) { return findModelProfile(deps.settings().profiles, model); },
+    async adoptProfile(model, values) {
+      const r = adoptProfileValues(deps.settings().profiles, model, values, { id: deps.mint(), name: model });
+      if (!r.profile) return { error: "not-found", message: "nothing to take over for this model" } satisfies ApiError;
+      if (r.filled.length > 0) {
+        await deps.replaceSettings(toPersisted({ ...deps.settings(), profiles: r.profiles }));
+        notifyChanged();
+      }
+      return { profile: r.profile, filled: r.filled };
     },
     on(_event, cb) { return changed.on(() => { cb(); }); },
   };

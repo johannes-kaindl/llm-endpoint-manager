@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.0, src/obsidian/plugin-dir.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.172.0, src/obsidian/plugin-dir.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** plugin-dir — der eigene Plugin-Ordner im Vault, für Zustandsdateien neben `data.json` (Welle 47, B16).
  *
  *  `manifest.dir` ist der Ordner, aus dem Obsidian das Plugin geladen hat; er kann anders heißen als die Kennung (git clone, manche BRAT-Setups). Fehlt er oder ist er leer, gilt `<configDir>/plugins/<id>`, nie die Vault-Wurzel: `${manifest.dir ?? ""}/datei` schreibt dort hin.

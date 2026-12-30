@@ -1,9 +1,10 @@
-// vendored from obsidian-kit@0.171.0, src/pure/endpoint-source.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.172.0, src/pure/endpoint-source.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { normalizeEndpoint } from "./endpoint";
 import { hydrateEndpointSecrets, resolveActiveEndpointConfig, type EndpointConfig } from "./endpoint_config";
 import { mayCarryCredentials } from "./loopback";
 import type { SecretStore } from "./secrets";
-import { familyFromName, type BackendId, type FamilyId, type ModelFamilyId } from "./sampling-profiles";
+import { familyFromName, type BackendId, type FamilyId, type ModelFamilyId, type ModelProfile } from "./sampling-profiles";
+import { sanitizeModelProfile, type ModelProfileValues } from "./model-profiles";
 
 /** Öffentlicher Vertrag des Plugins `llm-endpoint-manager` (dessen `src/core/api-types.ts` ist
  *  seit Plan 3 ein Re-Export dieser Datei — EINE Quelle). Fehler sind Werte, Methoden fangen
@@ -86,6 +87,29 @@ export interface LlmEndpointManagerApi {
   modelList?(id: string, opts?: { force?: boolean }): Promise<{ models: string[]; reachable: boolean } | ApiError>;
   importEndpoints(eps: EndpointConfig[], capability: Capability): Promise<ImportResult | ApiError>;
   on(event: "changed", cb: () => void): () => void;
+  /** Additiv in API v1 und **optional**: das Profil, das der Nutzer diesem Modellnamen zugewiesen hat (über alle Endpunkte), sonst `null`. Ein älterer Manager hat die Methode nicht.
+   *  Gelesen wird mit {@link managerProfile}, nicht direkt: die Werte kommen von einem fremden Plugin. */
+  profileFor?(model: string): ModelProfile | null;
+  /** Additiv, optional: auf ausdrücklichen Klick die heutigen Werte eines Plugins in das Profil von `model` übernehmen. Ohne Profil entsteht eines mit dem Namen des Modells;
+   *  ein vorhandenes bekommt nur, was es noch offen lässt (`adoptProfileValues`). `filled` nennt, was geschrieben wurde. */
+  adoptProfile?(model: string, values: ModelProfileValues): Promise<{ profile: ModelProfile; filled: string[] } | ApiError>;
+}
+
+/** Das Profil eines Modells beim Manager: gefragt zuerst mit dem gewählten Namen, dann mit dem gesendeten (ein Alias mit eigenem Profil geht seinem Ziel vor). Ohne Manager, ohne
+ *  `profileFor` (ältere Fassung), ohne Treffer oder bei einem Wurf `undefined`. Fremde Daten: jeder Wert wird geprüft (`sanitizeModelProfile`), ein ungültiger fällt weg. */
+export function managerProfile(manager: Pick<LlmEndpointManagerApi, "profileFor"> | null | undefined, ...names: (string | undefined)[]): ModelProfile | undefined {
+  if (!manager || typeof manager.profileFor !== "function") return undefined;
+  for (const name of new Set(names)) {
+    if (!name) continue;
+    let raw: unknown;
+    try { raw = manager.profileFor(name); } catch { return undefined; }
+    const checked = sanitizeModelProfile(raw).profile;
+    if (checked) {
+      const { models: _models, ...profile } = checked;
+      return profile;
+    }
+  }
+  return undefined;
 }
 
 const METHODS = ["list", "get", "resolve", "materialize", "models", "importEndpoints", "on"] as const;
@@ -167,6 +191,8 @@ export interface EndpointSourceResult {
   /** Modell für den Aufruf: choice.model → defaultModel → "" (lokal: choice.model → Modell der Zeile → ""). */
   model: string;
   reason?: SourceReason;
+  /** Adresse eines Endpunkts, dessen Server nicht antwortet (`reason: "unreachable"` meint dann ihn, nicht den Manager). Setzt `embedding-connection`. */
+  downUrl?: string;
   family: FamilyId | null;
   familySource: "manager" | "name" | "none";
   /** Anzeige-Familie: Manager `displayFamily` > Manager `family` (gespiegelt) > Namensrater > fehlt. */
@@ -181,6 +207,8 @@ export interface EndpointSourceResult {
   /** Modell-Tabelle des Managers (nur Manager-Pfad), damit ein Aufruf mit anderem Modell dessen Familie und Alias kennt. Ob ein Modell Bilder
    *  liest: `modelVision(model, models)`. */
   models?: ApiModelInfo[];
+  /** Das Profil des Modells beim Manager (`managerProfile`), nur auf dem Manager-Pfad und nur, wenn eines zugewiesen ist. */
+  profile?: ModelProfile;
   /** Die `id` des `ResolvedEndpoint`, das der Manager geliefert hat (`resolve` wie `materialize`): der Endpunkt, der diese Quelle trägt. Gesetzt genau dann, wenn `kind === "manager"`, ein `config` aufgelöst wurde
    *  und die `id` ein nicht-leerer String ist (Formprüfung statt Vertrauen: ein Fremdplugin liefert vielleicht keine). Lokal, ohne `config` und ohne brauchbare `id` fehlt es: unbekannt bleibt unbekannt, nie geraten
    *  (Welle 34, Paket 9; vorher erriet jede Verbindung den Endpunkt aus `list()` und band bei einem unerreichbaren ersten Eintrag den falschen). */
@@ -261,6 +289,8 @@ async function finish(
     try { const b = await input.backendOf(base.config); if (b) { backend = b; backendSource = "probe"; } } catch { /* bleibt unknown */ }
   }
   const out: EndpointSourceResult = { ...base, ...d, backend, backendSource };
+  const profile = base.kind === "manager" && base.config ? managerProfile(input.manager, base.model, d.sentModel) : undefined;
+  if (profile) out.profile = profile;
   // Das Standardmodell in DERSELBEN Schreibweise wie sentModel — sonst meldet der Abschnitt
   // „Anfrage" eine JIT-Abweichung, wo nur der Alias greift.
   if (manager?.defaultModel) out.defaultModel = describeModel(manager.defaultModel, manager.models).sentModel;
