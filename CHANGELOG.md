@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.19.0] — 2026-12-30
+
 ### Added
 
 - **Model profiles.** A profile holds values for one or more models: temperature (also per task), top p, top k, min p, presence penalty, thinking level, context window and answer length, each optional. Create it under “Model profiles” and assign it next to a model under “Models”. Plugins that know profiles take the values when you switch to such a model; a value you set in the plugin itself wins. Without a profile nothing changes.
