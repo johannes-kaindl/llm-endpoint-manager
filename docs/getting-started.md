@@ -50,6 +50,8 @@ If the field is locked and says **Keychain not available — tokens cannot be st
 
 Scroll to **Models**. For each endpoint the plugin lists the models the server reports. For a model you can pick a **Family** — a suggestion such as *Suggested: gpt-oss* is offered from the name — set **Images** to yes or no if the automatic guess about reading images is wrong, and fill in **Another spelling of** when the same model appears under two ids and plugins should send one of them. The **Backend** dropdown, with the **Detect** button, names the server software; **Detect** only reads and never loads a model.
 
+**Model profiles** (optional) keep your values for a model in one place. Under **Model profiles**, choose **New profile**, fill in only what you want to change — temperature, sampling values, thinking level, context window, answer length — and pick the profile in the **Profile** dropdown next to a model. Plugins that support profiles then use these values when you switch to that model; a value you set in the plugin itself wins, and the context window never exceeds what the server has loaded.
+
 ## 7. See who uses it
 
 The last group, **Plugins using these endpoints**, stays empty — *No plugin has asked for an endpoint yet.* — until another plugin that supports the manager asks for an endpoint. Then a line like `<plugin> — Chat` appears with the time of the request. That is the sign that everything is wired up.
